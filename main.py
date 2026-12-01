@@ -81,9 +81,10 @@ except Exception:
     raise
 
 # 增量补丁：存在就加载，出错不影响 App 启动。
-# 以后要加 ui_2、ui_3，只改下面这个元组。
+# 以后要加 ui_3、ui_4，只改下面这个元组。
 PATCH_MODULES = (
     "wuxing.ui_1",
+    "wuxing.ui_2",
 )
 for _name in PATCH_MODULES:
     try:
