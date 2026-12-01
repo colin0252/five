@@ -1,13 +1,8 @@
 # wuxing/api_client.py
-"""用户数据服务客户端：注册 / 登录 / 同步排盘数据。
+"""用户数据服务客户端：注册 / 登录 / 邀请码 / 排盘数据同步。
 
-设计约束：
-    1. 只用标准库 urllib.request（不引入 requests，避免多编译 recipe）；
-    2. 不改动任何现有文件，ui_2.py 通过 import 本模块来用；
-    3. 所有网络错误都转成 ApiError，界面捕获后显示文字，不闪退。
-
-服务端：Cloudflare Worker + D1（wuxing-data）
-    地址 https://wuxing-data.zkn12306.workers.dev
+只用标准库 urllib.request。所有网络错误都包成 ApiError。
+服务端：https://wuxing-data.zkn12306.workers.dev
 """
 
 import json
@@ -38,12 +33,14 @@ class ApiError(Exception):
     """用户数据服务异常。"""
 
 
+# ============================================================
+# 本地配置
+# ============================================================
 def config_path(data_dir):
     return os.path.join(data_dir, CONFIG_NAME)
 
 
 def load_account(data_dir):
-    """读取本地账号配置。"""
     payload = {
         "endpoint": DEFAULT_ENDPOINT,
         "token": "",
@@ -67,7 +64,6 @@ def load_account(data_dir):
 
 
 def save_account(data_dir, account):
-    """保存账号配置到本地。"""
     os.makedirs(data_dir, exist_ok=True)
     payload = {
         "endpoint": (account or {}).get("endpoint") or DEFAULT_ENDPOINT,
@@ -88,13 +84,15 @@ def is_logged_in(data_dir):
 
 
 def logout_local(data_dir):
-    """只清本地，不请求服务器。"""
     account = load_account(data_dir)
     account["token"] = ""
     account["nickname"] = ""
     save_account(data_dir, account)
 
 
+# ============================================================
+# 网络
+# ============================================================
 def _ssl_context():
     try:
         import certifi
@@ -124,7 +122,6 @@ def _headers(token=""):
 def _request(
     method, url, payload=None, token="", timeout=DEFAULT_TIMEOUT, retries=3
 ):
-    """发一个请求，返回解析后的 dict。失败自动重试。"""
     data = None
     if payload is not None:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -193,8 +190,8 @@ def _endpoint(account):
     return endpoint.rstrip("/")
 
 
-def register(data_dir, username, password, nickname=""):
-    """注册并自动登录，返回更新后的账号配置。"""
+def register(data_dir, username, password, nickname="", invite=""):
+    """注册并自动登录。invite 必填。"""
     account = load_account(data_dir)
     url = _endpoint(account) + "/api/register"
     data = _request(
@@ -204,6 +201,7 @@ def register(data_dir, username, password, nickname=""):
             "username": username,
             "password": password,
             "nickname": nickname or username,
+            "invite": invite,
         },
     )
     if not data.get("ok"):
@@ -215,14 +213,10 @@ def register(data_dir, username, password, nickname=""):
 
 
 def login(data_dir, username, password):
-    """登录，返回更新后的账号配置。"""
+    """登录。"""
     account = load_account(data_dir)
     url = _endpoint(account) + "/api/login"
-    data = _request(
-        "POST",
-        url,
-        {"username": username, "password": password},
-    )
+    data = _request("POST", url, {"username": username, "password": password})
     if not data.get("ok"):
         raise ApiError(data.get("error") or "登录失败")
     account["token"] = data.get("token", "")
@@ -237,18 +231,14 @@ def logout(data_dir):
     token = account.get("token", "")
     if token:
         try:
-            _request(
-                "POST",
-                _endpoint(account) + "/api/logout",
-                token=token,
-            )
+            _request("POST", _endpoint(account) + "/api/logout", token=token)
         except Exception:
             pass
     logout_local(data_dir)
 
 
 def profile(data_dir):
-    """获取当前账号信息。未登录返回 None。"""
+    """当前账号信息；未登录返回 None。"""
     account = load_account(data_dir)
     token = account.get("token", "")
     if not token:
@@ -257,11 +247,95 @@ def profile(data_dir):
     return {
         "username": data.get("username", account.get("username", "")),
         "nickname": data.get("nickname", account.get("nickname", "")),
+        "role": data.get("role", "") or "",
     }
 
 
+def _admin_token(data_dir):
+    account = load_account(data_dir)
+    token = account.get("token", "")
+    if not token:
+        raise ApiError("尚未登录")
+    return account, token
+
+
+def list_invites(data_dir):
+    account, token = _admin_token(data_dir)
+    data = _request("GET", _endpoint(account) + "/api/invites", token=token)
+    rows = data.get("invites")
+    if not isinstance(rows, list):
+        return []
+    result = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        result.append(
+            {
+                "code": row.get("code", ""),
+                "note": row.get("note", ""),
+                "flagged": bool(row.get("flagged")),
+                "used": bool(row.get("used")),
+                "used_by": row.get("used_by", ""),
+                "created_at": row.get("created_at", ""),
+            }
+        )
+    return result
+
+
+def generate_invites(data_dir, count=1, note=""):
+    account, token = _admin_token(data_dir)
+    data = _request(
+        "POST",
+        _endpoint(account) + "/api/invites/generate",
+        {"count": count, "note": note},
+        token=token,
+    )
+    if not data.get("ok"):
+        raise ApiError(data.get("error") or "生成失败")
+    created = data.get("created")
+    return created if isinstance(created, list) else []
+
+
+def delete_invite(data_dir, code):
+    account, token = _admin_token(data_dir)
+    data = _request(
+        "POST",
+        _endpoint(account) + "/api/invites/delete",
+        {"code": code},
+        token=token,
+    )
+    if not data.get("ok"):
+        raise ApiError(data.get("error") or "删除失败")
+    return True
+
+
+def note_invite(data_dir, code, note):
+    account, token = _admin_token(data_dir)
+    data = _request(
+        "POST",
+        _endpoint(account) + "/api/invites/note",
+        {"code": code, "note": note},
+        token=token,
+    )
+    if not data.get("ok"):
+        raise ApiError(data.get("error") or "保存失败")
+    return True
+
+
+def flag_invite(data_dir, code):
+    account, token = _admin_token(data_dir)
+    data = _request(
+        "POST",
+        _endpoint(account) + "/api/invites/flag",
+        {"code": code},
+        token=token,
+    )
+    if not data.get("ok"):
+        raise ApiError(data.get("error") or "标记失败")
+    return bool(data.get("flagged"))
+
+
 def fetch_charts(data_dir):
-    """从服务器拉取全部时间局，返回列表。"""
     account = load_account(data_dir)
     token = account.get("token", "")
     if not token:
@@ -285,7 +359,6 @@ def fetch_charts(data_dir):
 
 
 def push_chart(data_dir, chart_id, chart):
-    """上传（新增或覆盖）一个时间局。"""
     account = load_account(data_dir)
     token = account.get("token", "")
     if not token:
@@ -306,7 +379,6 @@ def push_chart(data_dir, chart_id, chart):
 
 
 def delete_chart(data_dir, chart_id):
-    """删除服务器上的一个时间局。"""
     account = load_account(data_dir)
     token = account.get("token", "")
     if not token:
@@ -323,7 +395,6 @@ def delete_chart(data_dir, chart_id):
 
 
 def push_all(data_dir, saved_charts):
-    """把本地全部时间局推到服务器，返回成功条数。"""
     count = 0
     for key, item in (saved_charts or {}).items():
         try:
@@ -335,7 +406,6 @@ def push_all(data_dir, saved_charts):
 
 
 def pull_into(data_dir, saved_charts):
-    """把服务器数据合并进本地 dict（服务器为准），返回合并条数。"""
     rows = fetch_charts(data_dir)
     merged = 0
     for row in rows:
