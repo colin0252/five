@@ -7,7 +7,7 @@
 1. 第一次打开 App：必须输入邀请码才能进入（全屏激活页，不填不给用）。
 2. 激活过一次后，以后打开直接进首页。
 3. 登录 / 注册入口在「设置」页最上面的「账号」模块（首页点左上角「我」）。
-4. 注册必须填邀请码；管理员邀请码：JSN9134（主）、zkn@20120211（备用）。
+4. 注册必须填邀请码，邀请码是否有效、是不是管理员，全部由服务器判断。
 5. 管理员登录后，账号模块里多一个「邀请码管理」。
 """
 
@@ -74,13 +74,13 @@ def load_activation(base_dir=None):
         return {}
 
 
-def save_activation(code, base_dir=None):
+def save_activation(code=None, base_dir=None):
+    """只记录「已激活」这个状态，不把邀请码明文存到本地。"""
     base = base_dir or data_dir()
     try:
         os.makedirs(base, exist_ok=True)
         payload = {
             "activated": True,
-            "invite": code or "",
             "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
         path = os.path.join(base, ACTIVATION_FILE)
@@ -238,7 +238,6 @@ class LoginPopup(Popup):
             hint_text="向管理员索取",
             height=dp(40),
             font_size=dp(13),
-            text=str(load_activation().get("invite", "") or ""),
         )
         self.invite_box.add_widget(self.invite_input)
         content.add_widget(self.invite_box)
