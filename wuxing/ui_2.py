@@ -1,17 +1,20 @@
 # wuxing/ui_2.py
-"""增量补丁 2：账号体系 + 邀请码。
+"""增量补丁 2：邀请码门禁 + 账号体系 + 邀请码管理。
 
 不改 ui.py、不改 ai.py。main.py 里把 "wuxing.ui_2" 加进 PATCH_MODULES 即可。
 
 设计：
-    1. 不拦截启动。App 照常可以离线用。
-    2. 登录入口放在「设置」页（点左上角"我"进去）最上面第一个模块。
-    3. 注册必须填邀请码。
-    4. 管理员邀请码：JSN9134（主）、zkn@20120211（备用）。
-    5. 管理员登录后，设置页账号模块里多一个「邀请码管理」。
+1. 第一次打开 App：必须输入邀请码才能进入（全屏激活页，不填不给用）。
+2. 激活过一次后，以后打开直接进首页。
+3. 登录 / 注册入口在「设置」页最上面的「账号」模块（首页点左上角「我」）。
+4. 注册必须填邀请码；管理员邀请码：JSN9134（主）、zkn@20120211（备用）。
+5. 管理员登录后，账号模块里多一个「邀请码管理」。
 """
 
+import json
+import os
 import traceback
+from datetime import datetime
 from threading import Thread
 
 from kivy.app import App
@@ -28,6 +31,7 @@ from . import api_client
 from .ui import (
     CARD,
     CARD_SOFT,
+    FONT_ARGS,
     GOLD,
     GREEN,
     MUTED,
@@ -39,9 +43,14 @@ from .ui import (
     make_input,
     make_label,
 )
-from .ui import SettingsScreen, WuxingApp
+from .ui import HomeScreen, SettingsScreen, WuxingApp
+
+ACTIVATION_FILE = "activation.json"
 
 
+# ============================================================
+# 目录 / 激活状态
+# ============================================================
 def data_dir():
     """App 私有目录。"""
     try:
@@ -53,17 +62,94 @@ def data_dir():
     return "."
 
 
-def current_role():
-    """当前登录用户的角色，未登录返回空字符串。"""
+def load_activation(base_dir=None):
+    path = os.path.join(base_dir or data_dir(), ACTIVATION_FILE)
+    if not os.path.isfile(path):
+        return {}
     try:
-        if not api_client.is_logged_in(data_dir()):
+        with open(path, "r", encoding="utf-8") as file:
+            data = json.load(file)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_activation(code, base_dir=None):
+    base = base_dir or data_dir()
+    try:
+        os.makedirs(base, exist_ok=True)
+        payload = {
+            "activated": True,
+            "invite": code or "",
+            "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        path = os.path.join(base, ACTIVATION_FILE)
+        temp_path = path + ".tmp"
+        with open(temp_path, "w", encoding="utf-8") as file:
+            json.dump(payload, file, ensure_ascii=False, indent=2)
+        os.replace(temp_path, path)
+    except Exception:
+        traceback.print_exc()
+
+
+def is_activated(base_dir=None):
+    """本机是否已激活。已登录也算激活。"""
+    base = base_dir or data_dir()
+    if load_activation(base).get("activated"):
+        return True
+    try:
+        if api_client.is_logged_in(base):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def current_role():
+    """当前登录用户的角色（读本地缓存，不联网）。"""
+    try:
+        path = os.path.join(data_dir(), api_client.CONFIG_NAME)
+        if not os.path.isfile(path):
             return ""
-        info = api_client.profile(data_dir())
-        if not info:
+        with open(path, "r", encoding="utf-8") as file:
+            data = json.load(file)
+        if not isinstance(data, dict):
             return ""
-        return info.get("role", "") or ""
+        return str(data.get("role") or "")
     except Exception:
         return ""
+
+
+def persist_role(role):
+    """把角色写进 account.json，供离线读取。"""
+    try:
+        path = os.path.join(data_dir(), api_client.CONFIG_NAME)
+        data = {}
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as file:
+                    loaded = json.load(file)
+                if isinstance(loaded, dict):
+                    data = loaded
+            except Exception:
+                data = {}
+        data["role"] = role or ""
+        temp_path = path + ".tmp"
+        with open(temp_path, "w", encoding="utf-8") as file:
+            json.dump(data, file, ensure_ascii=False, indent=2)
+        os.replace(temp_path, path)
+    except Exception:
+        traceback.print_exc()
+
+
+def _activate_request(invite):
+    """调用 Worker 校验邀请码（不消耗）。"""
+    account = api_client.load_account(data_dir())
+    url = api_client._endpoint(account) + "/api/activate"
+    data = api_client._request("POST", url, {"invite": invite})
+    if not data.get("ok"):
+        raise api_client.ApiError(data.get("error") or "激活失败")
+    return data
 
 
 # ============================================================
@@ -72,8 +158,10 @@ def current_role():
 class LoginPopup(Popup):
     def __init__(self, on_success=None, **kwargs):
         kwargs.setdefault("title", "登录")
-        kwargs.setdefault("size_hint", (0.94, 0.80))
+        kwargs.setdefault("size_hint", (0.94, 0.62))
         kwargs.setdefault("auto_dismiss", False)
+        if FONT_ARGS:
+            kwargs.setdefault("title_font", FONT_ARGS["font_name"])
         super().__init__(**kwargs)
         self.on_success = on_success
         self.mode = "login"
@@ -102,7 +190,9 @@ class LoginPopup(Popup):
             color=TEXT,
         )
         self.login_tab.bind(on_release=lambda *_: self.set_mode("login"))
-        self.register_tab.bind(on_release=lambda *_: self.set_mode("register"))
+        self.register_tab.bind(
+            on_release=lambda *_: self.set_mode("register")
+        )
         self.mode_row.add_widget(self.login_tab)
         self.mode_row.add_widget(self.register_tab)
         content.add_widget(self.mode_row)
@@ -148,6 +238,7 @@ class LoginPopup(Popup):
             hint_text="向管理员索取",
             height=dp(40),
             font_size=dp(13),
+            text=str(load_activation().get("invite", "") or ""),
         )
         self.invite_box.add_widget(self.invite_input)
         content.add_widget(self.invite_box)
@@ -159,6 +250,9 @@ class LoginPopup(Popup):
             height=dp(34),
         )
         content.add_widget(self.message)
+
+        # 撑开剩余空间，让按钮贴在弹窗底部
+        content.add_widget(Widget())
 
         buttons = BoxLayout(
             orientation="horizontal",
@@ -172,7 +266,9 @@ class LoginPopup(Popup):
             font_size=dp(13),
             background_color=(0.60, 0.60, 0.58, 1),
         )
-        self.submit_button = make_button("登录", height=dp(44), font_size=dp(13))
+        self.submit_button = make_button(
+            "登录", height=dp(44), font_size=dp(13)
+        )
         buttons.add_widget(cancel)
         buttons.add_widget(self.submit_button)
         content.add_widget(buttons)
@@ -205,13 +301,16 @@ class LoginPopup(Popup):
         inactive = CARD_SOFT
         self.login_tab.background_color = active if is_login else inactive
         self.login_tab.color = (1, 1, 1, 1) if is_login else TEXT
-        self.register_tab.background_color = inactive if is_login else active
+        self.register_tab.background_color = (
+            inactive if is_login else active
+        )
         self.register_tab.color = TEXT if is_login else (1, 1, 1, 1)
+        self.size_hint = (0.94, 0.62 if is_login else 0.80)
 
     def submit(self, *_):
         if self._busy:
             return
-        username = self.username_input.text.strip()
+        username = self.username_input.text.strip().lower()
         password = self.password_input.text.strip()
         if not username or not password:
             self.message.text = "请填写用户名和密码"
@@ -222,7 +321,6 @@ class LoginPopup(Popup):
         self._busy = True
         self.submit_button.disabled = True
         self.message.text = "请稍候……"
-
         mode = self.mode
         nickname = self.nickname_input.text.strip()
         invite = self.invite_input.text.strip()
@@ -235,6 +333,11 @@ class LoginPopup(Popup):
                     )
                 else:
                     api_client.login(data_dir(), username, password)
+                try:
+                    info = api_client.profile(data_dir())
+                    persist_role((info or {}).get("role", ""))
+                except Exception:
+                    persist_role("")
                 error = None
             except Exception as exc:
                 error = str(exc)
@@ -255,6 +358,131 @@ class LoginPopup(Popup):
                 self.on_success()
             except Exception:
                 traceback.print_exc()
+
+
+# ============================================================
+# 首次启动：邀请码激活页
+# ============================================================
+class ActivationScreen(Screen):
+    """第一次打开 App 时显示，未激活不能进入主界面。"""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._busy = False
+
+        root = BoxLayout(
+            orientation="vertical",
+            padding=[dp(22), dp(26), dp(22), dp(18)],
+            spacing=dp(8),
+        )
+
+        root.add_widget(Widget(size_hint_y=None, height=dp(26)))
+        root.add_widget(
+            make_label(
+                "五行排盘",
+                font_size=dp(30),
+                bold=True,
+                color=GREEN,
+                halign="center",
+                height=dp(46),
+            )
+        )
+        root.add_widget(
+            make_label(
+                "内测版 · 需要邀请码才能使用",
+                font_size=dp(12),
+                color=MUTED,
+                halign="center",
+                height=dp(24),
+            )
+        )
+        root.add_widget(Widget(size_hint_y=None, height=dp(22)))
+
+        card = Card(
+            orientation="vertical",
+            padding=dp(14),
+            spacing=dp(7),
+            size_hint_y=None,
+            height=dp(218),
+            card_color=CARD,
+        )
+        card.add_widget(
+            make_label(
+                "请输入邀请码",
+                font_size=dp(13),
+                bold=True,
+                color=GREEN,
+                height=dp(24),
+            )
+        )
+        self.invite_input = make_input(
+            hint_text="向管理员索取",
+            height=dp(48),
+            font_size=dp(17),
+        )
+        card.add_widget(self.invite_input)
+        self.status = make_label(
+            "",
+            font_size=dp(10),
+            color=RED,
+            height=dp(34),
+        )
+        card.add_widget(self.status)
+        self.submit_button = make_button(
+            "激活", height=dp(48), font_size=dp(15)
+        )
+        self.submit_button.bind(on_release=self.submit)
+        card.add_widget(self.submit_button)
+        root.add_widget(card)
+
+        root.add_widget(Widget())
+        root.add_widget(
+            make_label(
+                "邀请码由管理员发放，每个码只能注册一个账号",
+                font_size=dp(9),
+                color=MUTED,
+                halign="center",
+                height=dp(20),
+            )
+        )
+        self.add_widget(root)
+
+    def submit(self, *_):
+        if self._busy:
+            return
+        code = self.invite_input.text.strip()
+        if not code:
+            self.status.text = "请填写邀请码"
+            return
+        self._busy = True
+        self.submit_button.disabled = True
+        self.status.text = "验证中……"
+
+        def work():
+            try:
+                _activate_request(code)
+                error = None
+            except Exception as exc:
+                error = str(exc)
+            Clock.schedule_once(lambda _dt: self._done(code, error), 0)
+
+        Thread(target=work, daemon=True).start()
+
+    def _done(self, code, error):
+        self._busy = False
+        self.submit_button.disabled = False
+        if error:
+            self.status.text = "激活失败：" + error
+            return
+        save_activation(code)
+        self.status.text = ""
+        self.go_home()
+
+    def go_home(self, *_):
+        try:
+            self.manager.current = "home"
+        except Exception:
+            traceback.print_exc()
 
 
 # ============================================================
@@ -296,16 +524,16 @@ def _build_account_card(settings, refresh):
         padding=[dp(12), dp(8), dp(12), dp(8)],
         spacing=dp(3),
         size_hint_y=None,
-        height=dp(132 if logged else 86),
+        height=dp(136 if logged else 96),
         card_color=CARD,
     )
 
     if logged:
         name = account.get("nickname") or account.get("username") or "已登录"
-        title_text = name + ("　管理员" if role == "admin" else "　普通用户")
+        role_text = "管理员" if role == "admin" else "普通用户"
         card.add_widget(
             make_label(
-                title_text,
+                name + "　" + role_text,
                 font_size=dp(13),
                 bold=True,
                 color=GREEN,
@@ -344,7 +572,7 @@ def _build_account_card(settings, refresh):
                 height=dp(38),
                 font_size=dp(12),
                 background_color=(0.72, 0.72, 0.70, 1),
-                on_release=lambda *_: _do_logout(settings, refresh),
+                on_release=lambda *_: _do_logout(refresh),
             )
         )
         card.add_widget(row)
@@ -371,21 +599,18 @@ def _build_account_card(settings, refresh):
                 "登录 / 注册",
                 height=dp(38),
                 font_size=dp(13),
-                on_release=lambda *_: LoginPopup(
-                    on_success=refresh
-                ).open(),
+                on_release=lambda *_: LoginPopup(on_success=refresh).open(),
             )
         )
     return card
 
 
-def _do_logout(settings, refresh):
+def _do_logout(refresh):
     def work():
         try:
             api_client.logout(data_dir())
-            error = None
-        except Exception as exc:
-            error = str(exc)
+        except Exception:
+            pass
         Clock.schedule_once(lambda _dt: refresh(), 0)
 
     Thread(target=work, daemon=True).start()
@@ -413,7 +638,6 @@ def refresh_account_section(settings):
         card = _build_account_card(
             settings, lambda: refresh_account_section(settings)
         )
-        # index=len(children) 插到最前面
         content.add_widget(card, index=len(content.children))
         content.add_widget(label, index=len(content.children))
         settings._account_widgets = [label, card]
@@ -432,7 +656,6 @@ class InviteScreen(Screen):
             padding=[dp(12), dp(6), dp(12), dp(8)],
             spacing=dp(6),
         )
-
         top = BoxLayout(
             orientation="horizontal",
             size_hint_y=None,
@@ -536,7 +759,6 @@ class InviteScreen(Screen):
         scroll = ScrollView(do_scroll_x=False, bar_width=dp(2))
         scroll.add_widget(self.list_layout)
         root.add_widget(scroll)
-
         root.add_widget(
             make_button(
                 "刷新",
@@ -591,7 +813,6 @@ class InviteScreen(Screen):
         used = bool(item.get("used"))
         flagged = bool(item.get("flagged"))
         used_by = str(item.get("used_by", ""))
-
         card = Card(
             orientation="vertical",
             padding=[dp(9), dp(5), dp(9), dp(5)],
@@ -645,7 +866,9 @@ class InviteScreen(Screen):
                 "取消标记" if flagged else "标记",
                 height=dp(34),
                 font_size=dp(10.5),
-                background_color=(0.86, 0.78, 0.50, 1) if flagged else CARD_SOFT,
+                background_color=(
+                    (0.86, 0.78, 0.50, 1) if flagged else CARD_SOFT
+                ),
                 color=(1, 1, 1, 1) if flagged else TEXT,
                 on_release=lambda _btn, c=code: self.toggle_flag(c),
             )
@@ -755,12 +978,15 @@ class InviteScreen(Screen):
         buttons.add_widget(cancel)
         buttons.add_widget(save)
         content.add_widget(buttons)
-        popup = Popup(
-            title="修改备注",
-            content=content,
-            size_hint=(0.9, 0.34),
-            auto_dismiss=False,
-        )
+        popup_args = {
+            "title": "修改备注",
+            "content": content,
+            "size_hint": (0.9, 0.34),
+            "auto_dismiss": False,
+        }
+        if FONT_ARGS:
+            popup_args["title_font"] = FONT_ARGS["font_name"]
+        popup = Popup(**popup_args)
         cancel.bind(on_release=lambda *_: popup.dismiss())
 
         def do_save(*_):
@@ -824,12 +1050,15 @@ class InviteScreen(Screen):
         buttons.add_widget(cancel)
         buttons.add_widget(confirm)
         content.add_widget(buttons)
-        popup = Popup(
-            title="删除邀请码",
-            content=content,
-            size_hint=(0.9, 0.36),
-            auto_dismiss=False,
-        )
+        popup_args = {
+            "title": "删除邀请码",
+            "content": content,
+            "size_hint": (0.9, 0.36),
+            "auto_dismiss": False,
+        }
+        if FONT_ARGS:
+            popup_args["title_font"] = FONT_ARGS["font_name"]
+        popup = Popup(**popup_args)
         cancel.bind(on_release=lambda *_: popup.dismiss())
 
         def do_delete(*_):
@@ -858,28 +1087,40 @@ class InviteScreen(Screen):
 # ============================================================
 # 安装补丁
 # ============================================================
+def _find_manager(root):
+    for child in root.children:
+        if child.__class__.__name__ == "ScreenManager":
+            return child
+    for child in root.children:
+        if hasattr(child, "screen_names"):
+            return child
+    return None
+
+
 def install():
     if getattr(WuxingApp, "_account_patched", False):
         return
 
     original_build = WuxingApp.build
     original_settings_pre_enter = SettingsScreen.on_pre_enter
+    original_home_open_settings = HomeScreen.open_settings
 
     def build_with_invite(self):
         root = original_build(self)
         try:
-            manager = None
-            for child in root.children:
-                if child.__class__.__name__ == "ScreenManager":
-                    manager = child
-                    break
-            if manager is None:
-                for child in root.children:
-                    if hasattr(child, "screen_names"):
-                        manager = child
-                        break
-            if manager is not None and "invite" not in manager.screen_names:
-                manager.add_widget(InviteScreen(name="invite"))
+            manager = _find_manager(root)
+            if manager is not None:
+                if "invite" not in manager.screen_names:
+                    manager.add_widget(InviteScreen(name="invite"))
+                if "activate" not in manager.screen_names:
+                    manager.add_widget(ActivationScreen(name="activate"))
+                activated = False
+                try:
+                    activated = is_activated(self.user_data_dir)
+                except Exception:
+                    activated = is_activated(data_dir())
+                if not activated:
+                    manager.current = "activate"
         except Exception:
             traceback.print_exc()
         return root
@@ -888,12 +1129,24 @@ def install():
         try:
             original_settings_pre_enter(self, *args)
         except Exception:
-            pass
+            traceback.print_exc()
         try:
             refresh_account_section(self)
         except Exception:
             traceback.print_exc()
 
+    def home_open_settings(self, *_):
+        try:
+            original_home_open_settings(self, *_)
+        except Exception:
+            traceback.print_exc()
+        try:
+            target = self.manager.get_screen("settings")
+            refresh_account_section(target)
+        except Exception:
+            traceback.print_exc()
+
     WuxingApp.build = build_with_invite
     SettingsScreen.on_pre_enter = settings_pre_enter
+    HomeScreen.open_settings = home_open_settings
     WuxingApp._account_patched = True
