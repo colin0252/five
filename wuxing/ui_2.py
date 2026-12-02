@@ -40,12 +40,57 @@ from .ui import (
     TEXT,
     Card,
     make_button,
+    make_circle_button,
     make_input,
     make_label,
 )
 from .ui import HomeScreen, SettingsScreen, WuxingApp
 
 ACTIVATION_FILE = "activation.json"
+
+
+def copy_text(text):
+    """把文字复制到系统剪贴板。"""
+    text = str(text or "")
+    if not text:
+        return False
+    try:
+        from kivy.core.clipboard import Clipboard
+
+        Clipboard.copy(text)
+        return True
+    except Exception:
+        pass
+    try:
+        from pyobjus import autoclass
+
+        UIPasteboard = autoclass("UIPasteboard")
+        UIPasteboard.generalPasteboard().setString_(text)
+        return True
+    except Exception:
+        return False
+
+
+def paste_text():
+    """从系统剪贴板读取文字。"""
+    try:
+        from kivy.core.clipboard import Clipboard
+
+        value = Clipboard.paste()
+        if value:
+            return str(value)
+    except Exception:
+        pass
+    try:
+        from pyobjus import autoclass
+
+        UIPasteboard = autoclass("UIPasteboard")
+        value = UIPasteboard.generalPasteboard().string()
+        if value is not None:
+            return str(value)
+    except Exception:
+        pass
+    return ""
 
 
 # ============================================================
@@ -169,7 +214,7 @@ class LoginPopup(Popup):
 
         content = BoxLayout(
             orientation="vertical",
-            padding=dp(12),
+            padding=[dp(16), dp(12), dp(16), dp(12)],
             spacing=dp(5),
         )
 
@@ -234,12 +279,30 @@ class LoginPopup(Popup):
             height=dp(0),
         )
         self.invite_box.add_widget(self._hint("邀请码（必填）"))
+        invite_row = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(40),
+            spacing=dp(6),
+        )
         self.invite_input = make_input(
             hint_text="向管理员索取",
             height=dp(40),
             font_size=dp(13),
         )
-        self.invite_box.add_widget(self.invite_input)
+        invite_row.add_widget(self.invite_input)
+        invite_row.add_widget(
+            make_button(
+                "粘贴",
+                size_hint=(None, None),
+                size=(dp(50), dp(40)),
+                font_size=dp(11.5),
+                background_color=CARD_SOFT,
+                color=TEXT,
+                on_release=self.paste_invite,
+            )
+        )
+        self.invite_box.add_widget(invite_row)
         content.add_widget(self.invite_box)
 
         self.message = make_label(
@@ -284,6 +347,14 @@ class LoginPopup(Popup):
             color=MUTED,
             height=dp(18),
         )
+
+    def paste_invite(self, *_):
+        value = paste_text().strip()
+        if value:
+            self.invite_input.text = value
+            self.message.text = ""
+        else:
+            self.message.text = "剪贴板里没有文字"
 
     def set_mode(self, mode):
         self.mode = mode
@@ -371,11 +442,27 @@ class ActivationScreen(Screen):
 
         root = BoxLayout(
             orientation="vertical",
-            padding=[dp(22), dp(26), dp(22), dp(18)],
+            padding=[dp(24), dp(26), dp(24), dp(18)],
             spacing=dp(8),
         )
 
-        root.add_widget(Widget(size_hint_y=None, height=dp(26)))
+        logo_row = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(92),
+        )
+        logo_row.add_widget(Widget())
+        logo_row.add_widget(
+            make_circle_button(
+                "五",
+                diameter=80,
+                bg=GREEN,
+                fg=(1, 1, 1, 1),
+            )
+        )
+        logo_row.add_widget(Widget())
+        root.add_widget(logo_row)
+
         root.add_widget(
             make_label(
                 "五行排盘",
@@ -383,52 +470,79 @@ class ActivationScreen(Screen):
                 bold=True,
                 color=GREEN,
                 halign="center",
-                height=dp(46),
+                height=dp(44),
             )
         )
         root.add_widget(
             make_label(
-                "内测版 · 需要邀请码才能使用",
-                font_size=dp(12),
+                "四柱 · 奇门 · 盲派",
+                font_size=dp(11),
                 color=MUTED,
                 halign="center",
-                height=dp(24),
+                height=dp(20),
             )
         )
-        root.add_widget(Widget(size_hint_y=None, height=dp(22)))
+        root.add_widget(Widget(size_hint_y=None, height=dp(16)))
 
         card = Card(
             orientation="vertical",
-            padding=dp(14),
-            spacing=dp(7),
+            padding=[dp(18), dp(14), dp(18), dp(14)],
+            spacing=dp(8),
             size_hint_y=None,
-            height=dp(218),
+            height=dp(238),
             card_color=CARD,
         )
         card.add_widget(
             make_label(
-                "请输入邀请码",
-                font_size=dp(13),
+                "输入邀请码",
+                font_size=dp(15),
                 bold=True,
-                color=GREEN,
+                color=TEXT,
                 height=dp(24),
             )
         )
-        self.invite_input = make_input(
-            hint_text="向管理员索取",
-            height=dp(48),
-            font_size=dp(17),
+        card.add_widget(
+            make_label(
+                "内测阶段，需要管理员发放的邀请码",
+                font_size=dp(9.5),
+                color=MUTED,
+                height=dp(18),
+            )
         )
-        card.add_widget(self.invite_input)
+        input_row = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(50),
+            spacing=dp(6),
+        )
+        self.invite_input = make_input(
+            hint_text="请输入邀请码",
+            height=dp(50),
+            font_size=dp(17),
+            padding=[dp(12), dp(14), dp(12), dp(14)],
+        )
+        input_row.add_widget(self.invite_input)
+        input_row.add_widget(
+            make_button(
+                "粘贴",
+                size_hint=(None, None),
+                size=(dp(58), dp(50)),
+                font_size=dp(12.5),
+                background_color=CARD_SOFT,
+                color=TEXT,
+                on_release=self.paste,
+            )
+        )
+        card.add_widget(input_row)
         self.status = make_label(
             "",
             font_size=dp(10),
             color=RED,
-            height=dp(34),
+            height=dp(24),
         )
         card.add_widget(self.status)
         self.submit_button = make_button(
-            "激活", height=dp(48), font_size=dp(15)
+            "激活并进入", height=dp(48), font_size=dp(15)
         )
         self.submit_button.bind(on_release=self.submit)
         card.add_widget(self.submit_button)
@@ -437,7 +551,7 @@ class ActivationScreen(Screen):
         root.add_widget(Widget())
         root.add_widget(
             make_label(
-                "邀请码由管理员发放，每个码只能注册一个账号",
+                "邀请码由管理员发放 · 激活后无需重复输入",
                 font_size=dp(9),
                 color=MUTED,
                 halign="center",
@@ -445,6 +559,14 @@ class ActivationScreen(Screen):
             )
         )
         self.add_widget(root)
+
+    def paste(self, *_):
+        value = paste_text().strip()
+        if value:
+            self.invite_input.text = value
+            self.status.text = ""
+        else:
+            self.status.text = "剪贴板里没有文字"
 
     def submit(self, *_):
         if self._busy:
@@ -482,7 +604,6 @@ class ActivationScreen(Screen):
             self.manager.current = "home"
         except Exception:
             traceback.print_exc()
-
 
 # ============================================================
 # 设置页账号模块
@@ -806,6 +927,12 @@ class InviteScreen(Screen):
         for item in rows:
             self.list_layout.add_widget(self._row(item))
 
+    def copy_code(self, code):
+        if copy_text(code):
+            self.status.text = "已复制：" + code
+        else:
+            self.status.text = "复制失败，请截图后手动输入"
+
     def _row(self, item):
         code = str(item.get("code", ""))
         note = str(item.get("note", ""))
@@ -859,6 +986,15 @@ class InviteScreen(Screen):
             size_hint_y=None,
             height=dp(34),
             spacing=dp(4),
+        )
+        actions.add_widget(
+            make_button(
+                "复制",
+                height=dp(34),
+                font_size=dp(10.5),
+                background_color=(0.30, 0.52, 0.72, 1),
+                on_release=lambda _btn, c=code: self.copy_code(c),
+            )
         )
         actions.add_widget(
             make_button(
@@ -923,7 +1059,10 @@ class InviteScreen(Screen):
         if error:
             self.status.text = "生成失败：" + error
             return
-        self.status.text = "已生成：" + "、".join(created)
+        copied = copy_text("\n".join(created))
+        self.status.text = (
+            ("已生成并复制：" if copied else "已生成：") + "、".join(created)
+        )
         self.note_input.text = ""
         self.reload()
 
