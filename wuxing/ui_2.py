@@ -1116,3 +1116,12 @@ class InviteScreen(Screen):
         buttons.add_widget(cancel)
         buttons.add_widget(save)
         content.add_widget(buttons)
+        popup_args = {
+            "title": "修改备注",
+            "content": content,
+            "size_hint": (0.9, 0.34),
+            "auto_dismiss": False,
+        }
+        if FONT_ARGS:
+            popup_args["title_font"] = FONT_ARGS["font_name"]
+        popup = Popup(**popup_args)
