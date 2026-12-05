@@ -758,3 +758,8 @@ def refresh_account_section(settings):
         card = _build_account_card(
             settings, lambda: refresh_account_section(settings)
         )
+        content.add_widget(card, index=len(content.children))
+        content.add_widget(label, index=len(content.children))
+        settings._account_widgets = [label, card]
+    except Exception:
+        traceback.print_exc()
