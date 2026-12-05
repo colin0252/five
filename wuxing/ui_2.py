@@ -1125,3 +1125,4 @@ class InviteScreen(Screen):
         if FONT_ARGS:
             popup_args["title_font"] = FONT_ARGS["font_name"]
         popup = Popup(**popup_args)
+        cancel.bind(on_release=lambda *_: popup.dismiss())
