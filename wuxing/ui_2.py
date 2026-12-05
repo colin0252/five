@@ -647,3 +647,16 @@ def _build_account_card(settings, refresh):
         height=dp(136 if logged else 96),
         card_color=CARD,
     )
+
+    if logged:
+        name = account.get("nickname") or account.get("username") or "已登录"
+        role_text = "管理员" if role == "admin" else "普通用户"
+        card.add_widget(
+            make_label(
+                name + "　" + role_text,
+                font_size=dp(13),
+                bold=True,
+                color=GREEN,
+                height=dp(24),
+            )
+        )
