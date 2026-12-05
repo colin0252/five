@@ -204,3 +204,186 @@ class LoginPopup(Popup):
     def __init__(self, on_success=None, **kwargs):
         kwargs.setdefault("title", "登录")
         kwargs.setdefault("size_hint", (0.94, 0.62))
+        kwargs.setdefault("auto_dismiss", False)
+        if FONT_ARGS:
+            kwargs.setdefault("title_font", FONT_ARGS["font_name"])
+        super().__init__(**kwargs)
+        self.on_success = on_success
+        self.mode = "login"
+        self._busy = False
+
+        content = BoxLayout(
+            orientation="vertical",
+            padding=[dp(16), dp(12), dp(16), dp(12)],
+            spacing=dp(5),
+        )
+
+        self.mode_row = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(38),
+            spacing=dp(6),
+        )
+        self.login_tab = make_button(
+            "登录", height=dp(38), font_size=dp(12.5)
+        )
+        self.register_tab = make_button(
+            "注册（需邀请码）",
+            height=dp(38),
+            font_size=dp(12),
+            background_color=CARD_SOFT,
+            color=TEXT,
+        )
+        self.login_tab.bind(on_release=lambda *_: self.set_mode("login"))
+        self.register_tab.bind(
+            on_release=lambda *_: self.set_mode("register")
+        )
+        self.mode_row.add_widget(self.login_tab)
+        self.mode_row.add_widget(self.register_tab)
+        content.add_widget(self.mode_row)
+
+        content.add_widget(self._hint("用户名（小写字母 / 数字 / 下划线）"))
+        self.username_input = make_input(
+            hint_text="例如 colin",
+            height=dp(40),
+            font_size=dp(13),
+        )
+        content.add_widget(self.username_input)
+
+        content.add_widget(self._hint("密码（至少 6 位）"))
+        self.password_input = make_input(
+            hint_text="密码",
+            password=True,
+            height=dp(40),
+            font_size=dp(13),
+        )
+        content.add_widget(self.password_input)
+
+        self.nickname_box = BoxLayout(
+            orientation="vertical",
+            size_hint_y=None,
+            height=dp(0),
+        )
+        self.nickname_box.add_widget(self._hint("昵称（可不填）"))
+        self.nickname_input = make_input(
+            hint_text="显示的名字",
+            height=dp(40),
+            font_size=dp(13),
+        )
+        self.nickname_box.add_widget(self.nickname_input)
+        content.add_widget(self.nickname_box)
+
+        self.invite_box = BoxLayout(
+            orientation="vertical",
+            size_hint_y=None,
+            height=dp(0),
+        )
+        self.invite_box.add_widget(self._hint("邀请码（必填）"))
+        invite_row = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(40),
+            spacing=dp(6),
+        )
+        self.invite_input = make_input(
+            hint_text="向管理员索取",
+            height=dp(40),
+            font_size=dp(13),
+        )
+        invite_row.add_widget(self.invite_input)
+        invite_row.add_widget(
+            make_button(
+                "粘贴",
+                size_hint=(None, None),
+                size=(dp(50), dp(40)),
+                font_size=dp(11.5),
+                background_color=CARD_SOFT,
+                color=TEXT,
+                on_release=self.paste_invite,
+            )
+        )
+        self.invite_box.add_widget(invite_row)
+        content.add_widget(self.invite_box)
+
+        self.message = make_label(
+            "",
+            font_size=dp(10),
+            color=RED,
+            height=dp(34),
+        )
+        content.add_widget(self.message)
+
+        # 撑开剩余空间，让按钮贴在弹窗底部
+        content.add_widget(Widget())
+
+        buttons = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(44),
+            spacing=dp(8),
+        )
+        cancel = make_button(
+            "取消",
+            height=dp(44),
+            font_size=dp(13),
+            background_color=(0.60, 0.60, 0.58, 1),
+        )
+        self.submit_button = make_button(
+            "登录", height=dp(44), font_size=dp(13)
+        )
+        buttons.add_widget(cancel)
+        buttons.add_widget(self.submit_button)
+        content.add_widget(buttons)
+
+        self.content = content
+        cancel.bind(on_release=lambda *_: self.dismiss())
+        self.submit_button.bind(on_release=self.submit)
+        self.refresh_mode()
+
+    def _hint(self, text):
+        return make_label(
+            text,
+            font_size=dp(10),
+            color=MUTED,
+            height=dp(18),
+        )
+
+    def paste_invite(self, *_):
+        value = paste_text().strip()
+        if value:
+            self.invite_input.text = value
+            self.message.text = ""
+        else:
+            self.message.text = "剪贴板里没有文字"
+
+    def set_mode(self, mode):
+        self.mode = mode
+        self.message.text = ""
+        self.refresh_mode()
+
+    def refresh_mode(self):
+        is_login = self.mode == "login"
+        self.title = "登录" if is_login else "注册"
+        self.nickname_box.height = dp(0) if is_login else dp(62)
+        self.invite_box.height = dp(0) if is_login else dp(62)
+        self.submit_button.text = "登录" if is_login else "注册并登录"
+        active = GREEN
+        inactive = CARD_SOFT
+        self.login_tab.background_color = active if is_login else inactive
+        self.login_tab.color = (1, 1, 1, 1) if is_login else TEXT
+        self.register_tab.background_color = (
+            inactive if is_login else active
+        )
+        self.register_tab.color = TEXT if is_login else (1, 1, 1, 1)
+        self.size_hint = (0.94, 0.62 if is_login else 0.80)
+
+    def submit(self, *_):
+        if self._busy:
+            return
+        username = self.username_input.text.strip().lower()
+        password = self.password_input.text.strip()
+        if not username or not password:
+            self.message.text = "请填写用户名和密码"
+            return
+        if self.mode == "register" and not self.invite_input.text.strip():
+            self.message.text = "注册必须填写邀请码"
