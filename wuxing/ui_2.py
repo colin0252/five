@@ -430,3 +430,177 @@ class LoginPopup(Popup):
                 traceback.print_exc()
 
 
+# ============================================================
+# 首次启动：邀请码激活页
+# ============================================================
+class ActivationScreen(Screen):
+    """第一次打开 App 时显示，未激活不能进入主界面。"""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._busy = False
+
+        root = BoxLayout(
+            orientation="vertical",
+            padding=[dp(24), dp(26), dp(24), dp(18)],
+            spacing=dp(8),
+        )
+
+        logo_row = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(92),
+        )
+        logo_row.add_widget(Widget())
+        logo_row.add_widget(
+            make_circle_button(
+                "五",
+                diameter=80,
+                bg=GREEN,
+                fg=(1, 1, 1, 1),
+            )
+        )
+        logo_row.add_widget(Widget())
+        root.add_widget(logo_row)
+
+        root.add_widget(
+            make_label(
+                "五行排盘",
+                font_size=dp(30),
+                bold=True,
+                color=GREEN,
+                halign="center",
+                height=dp(44),
+            )
+        )
+        root.add_widget(
+            make_label(
+                "四柱 · 奇门 · 盲派",
+                font_size=dp(11),
+                color=MUTED,
+                halign="center",
+                height=dp(20),
+            )
+        )
+        root.add_widget(Widget(size_hint_y=None, height=dp(16)))
+
+        card = Card(
+            orientation="vertical",
+            padding=[dp(18), dp(14), dp(18), dp(14)],
+            spacing=dp(8),
+            size_hint_y=None,
+            height=dp(238),
+            card_color=CARD,
+        )
+        card.add_widget(
+            make_label(
+                "输入邀请码",
+                font_size=dp(15),
+                bold=True,
+                color=TEXT,
+                height=dp(24),
+            )
+        )
+        card.add_widget(
+            make_label(
+                "内测阶段，需要管理员发放的邀请码",
+                font_size=dp(9.5),
+                color=MUTED,
+                height=dp(18),
+            )
+        )
+        input_row = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(50),
+            spacing=dp(6),
+        )
+        self.invite_input = make_input(
+            hint_text="请输入邀请码",
+            height=dp(50),
+            font_size=dp(17),
+            padding=[dp(12), dp(14), dp(12), dp(14)],
+        )
+        input_row.add_widget(self.invite_input)
+        input_row.add_widget(
+            make_button(
+                "粘贴",
+                size_hint=(None, None),
+                size=(dp(58), dp(50)),
+                font_size=dp(12.5),
+                background_color=CARD_SOFT,
+                color=TEXT,
+                on_release=self.paste,
+            )
+        )
+        card.add_widget(input_row)
+        self.status = make_label(
+            "",
+            font_size=dp(10),
+            color=RED,
+            height=dp(24),
+        )
+        card.add_widget(self.status)
+        self.submit_button = make_button(
+            "激活并进入", height=dp(48), font_size=dp(15)
+        )
+        self.submit_button.bind(on_release=self.submit)
+        card.add_widget(self.submit_button)
+        root.add_widget(card)
+
+        root.add_widget(Widget())
+        root.add_widget(
+            make_label(
+                "邀请码由管理员发放 · 激活后无需重复输入",
+                font_size=dp(9),
+                color=MUTED,
+                halign="center",
+                height=dp(20),
+            )
+        )
+        self.add_widget(root)
+
+    def paste(self, *_):
+        value = paste_text().strip()
+        if value:
+            self.invite_input.text = value
+            self.status.text = ""
+        else:
+            self.status.text = "剪贴板里没有文字"
+
+    def submit(self, *_):
+        if self._busy:
+            return
+        code = self.invite_input.text.strip()
+        if not code:
+            self.status.text = "请填写邀请码"
+            return
+        self._busy = True
+        self.submit_button.disabled = True
+        self.status.text = "验证中……"
+
+        def work():
+            try:
+                _activate_request(code)
+                error = None
+            except Exception as exc:
+                error = str(exc)
+            Clock.schedule_once(lambda _dt: self._done(code, error), 0)
+
+        Thread(target=work, daemon=True).start()
+
+    def _done(self, code, error):
+        self._busy = False
+        self.submit_button.disabled = False
+        if error:
+            self.status.text = "激活失败：" + error
+            return
+        save_activation(code)
+        self.status.text = ""
+        self.go_home()
+
+    def go_home(self, *_):
+        try:
+            self.manager.current = "home"
+        except Exception:
+            traceback.print_exc()
