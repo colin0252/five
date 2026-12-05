@@ -674,3 +674,4 @@ def _build_account_card(settings, refresh):
             height=dp(38),
             spacing=dp(6),
         )
+        if role == "admin":
