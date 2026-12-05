@@ -686,3 +686,13 @@ def _build_account_card(settings, refresh):
                     ),
                 )
             )
+        row.add_widget(
+            make_button(
+                "退出登录",
+                height=dp(38),
+                font_size=dp(12),
+                background_color=(0.72, 0.72, 0.70, 1),
+                on_release=lambda *_: _do_logout(refresh),
+            )
+        )
+        card.add_widget(row)
