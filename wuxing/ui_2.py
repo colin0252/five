@@ -1054,3 +1054,27 @@ class InviteScreen(Screen):
             )
 
         Thread(target=work, daemon=True).start()
+
+    def _generated(self, created, error):
+        if error:
+            self.status.text = "生成失败：" + error
+            return
+        copied = copy_text("\n".join(created))
+        self.status.text = (
+            ("已生成并复制：" if copied else "已生成：") + "、".join(created)
+        )
+        self.note_input.text = ""
+        self.reload()
+
+    def toggle_flag(self, code):
+        self.status.text = "处理中……"
+
+        def work():
+            try:
+                api_client.flag_invite(data_dir(), code)
+                error = None
+            except Exception as exc:
+                error = str(exc)
+            Clock.schedule_once(lambda _dt: self._after(error), 0)
+
+        Thread(target=work, daemon=True).start()
