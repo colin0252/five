@@ -734,3 +734,27 @@ def _do_logout(refresh):
         Clock.schedule_once(lambda _dt: refresh(), 0)
 
     Thread(target=work, daemon=True).start()
+
+
+def refresh_account_section(settings):
+    """刷新（或首次插入）设置页顶部的账号模块。"""
+    try:
+        content = _find_content(settings)
+        if content is None:
+            return
+        old = getattr(settings, "_account_widgets", None) or []
+        for widget in old:
+            try:
+                content.remove_widget(widget)
+            except Exception:
+                pass
+        label = make_label(
+            "账号",
+            font_size=dp(13),
+            bold=True,
+            color=GREEN,
+            height=dp(26),
+        )
+        card = _build_account_card(
+            settings, lambda: refresh_account_section(settings)
+        )
