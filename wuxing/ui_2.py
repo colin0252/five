@@ -1078,3 +1078,18 @@ class InviteScreen(Screen):
             Clock.schedule_once(lambda _dt: self._after(error), 0)
 
         Thread(target=work, daemon=True).start()
+
+    def edit_note(self, code, current):
+        content = BoxLayout(
+            orientation="vertical",
+            padding=dp(12),
+            spacing=dp(6),
+        )
+        content.add_widget(
+            make_label(
+                "备注：" + code,
+                font_size=dp(12),
+                color=TEXT,
+                height=dp(26),
+            )
+        )
