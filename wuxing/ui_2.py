@@ -1260,3 +1260,9 @@ HE_JI = [
     ("丁", "壬", "木"),
     ("戊", "癸", "火"),
 ]
+
+
+def _year_gz(year):
+    """按年份取干支（立春后口径，用于流年）。"""
+    index = (int(year) - 4) % 60
+    return GAN[index % 10] + ZHI[index % 12]
