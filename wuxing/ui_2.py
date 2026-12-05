@@ -676,3 +676,13 @@ def _build_account_card(settings, refresh):
         )
         if role == "admin":
             row.add_widget(
+                make_button(
+                    "邀请码管理",
+                    height=dp(38),
+                    font_size=dp(12),
+                    background_color=(0.88, 0.72, 0.35, 1),
+                    on_release=lambda *_: setattr(
+                        settings.manager, "current", "invite"
+                    ),
+                )
+            )
