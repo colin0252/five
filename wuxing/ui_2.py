@@ -943,3 +943,13 @@ class InviteScreen(Screen):
             orientation="vertical",
             padding=[dp(9), dp(5), dp(9), dp(5)],
             spacing=dp(2),
+            size_hint_y=None,
+            height=dp(96),
+            card_color=(1.0, 0.98, 0.90, 1) if flagged else CARD,
+            radius=10,
+        )
+        head = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(26),
+        )
