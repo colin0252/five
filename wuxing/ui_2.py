@@ -604,3 +604,27 @@ class ActivationScreen(Screen):
             self.manager.current = "home"
         except Exception:
             traceback.print_exc()
+
+# ============================================================
+# 设置页账号模块
+# ============================================================
+def _find_content(settings):
+    """找到设置页里可滚动的 content BoxLayout。"""
+    root = None
+    for child in settings.children:
+        if isinstance(child, BoxLayout):
+            root = child
+            break
+    if root is None:
+        return None
+    scroll = None
+    for child in root.children:
+        if isinstance(child, ScrollView):
+            scroll = child
+            break
+    if scroll is None:
+        return None
+    for child in scroll.children:
+        if isinstance(child, BoxLayout):
+            return child
+    return None
