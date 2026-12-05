@@ -660,3 +660,11 @@ def _build_account_card(settings, refresh):
                 height=dp(24),
             )
         )
+        card.add_widget(
+            make_label(
+                "用户名：" + (account.get("username") or "-"),
+                font_size=dp(9.5),
+                color=MUTED,
+                height=dp(18),
+            )
+        )
