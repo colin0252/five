@@ -932,3 +932,14 @@ class InviteScreen(Screen):
             self.status.text = "已复制：" + code
         else:
             self.status.text = "复制失败，请截图后手动输入"
+
+    def _row(self, item):
+        code = str(item.get("code", ""))
+        note = str(item.get("note", ""))
+        used = bool(item.get("used"))
+        flagged = bool(item.get("flagged"))
+        used_by = str(item.get("used_by", ""))
+        card = Card(
+            orientation="vertical",
+            padding=[dp(9), dp(5), dp(9), dp(5)],
+            spacing=dp(2),
