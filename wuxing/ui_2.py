@@ -763,3 +763,22 @@ def refresh_account_section(settings):
         settings._account_widgets = [label, card]
     except Exception:
         traceback.print_exc()
+
+
+# ============================================================
+# 管理员：邀请码管理页
+# ============================================================
+class InviteScreen(Screen):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        root = BoxLayout(
+            orientation="vertical",
+            padding=[dp(12), dp(6), dp(12), dp(8)],
+            spacing=dp(6),
+        )
+        top = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(42),
+            spacing=dp(8),
+        )
