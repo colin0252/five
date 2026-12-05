@@ -1029,3 +1029,28 @@ class InviteScreen(Screen):
         )
         card.add_widget(actions)
         return card
+
+    def generate(self, *_):
+        try:
+            count = int(self.count_input.text.strip() or "1")
+        except Exception:
+            self.status.text = "数量要填数字"
+            return
+        count = max(1, min(20, count))
+        note = self.note_input.text.strip()
+        self.status.text = "生成中……"
+
+        def work():
+            try:
+                created = api_client.generate_invites(
+                    data_dir(), count, note
+                )
+                error = None
+            except Exception as exc:
+                created = []
+                error = str(exc)
+            Clock.schedule_once(
+                lambda _dt: self._generated(created, error), 0
+            )
+
+        Thread(target=work, daemon=True).start()
