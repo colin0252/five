@@ -1126,3 +1126,10 @@ class InviteScreen(Screen):
             popup_args["title_font"] = FONT_ARGS["font_name"]
         popup = Popup(**popup_args)
         cancel.bind(on_release=lambda *_: popup.dismiss())
+
+        def do_save(*_):
+            value = note_input.text.strip()
+
+            def work():
+                try:
+                    api_client.note_invite(data_dir(), code, value)
