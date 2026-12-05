@@ -1188,3 +1188,13 @@ class InviteScreen(Screen):
         buttons.add_widget(cancel)
         buttons.add_widget(confirm)
         content.add_widget(buttons)
+        popup_args = {
+            "title": "删除邀请码",
+            "content": content,
+            "size_hint": (0.9, 0.36),
+            "auto_dismiss": False,
+        }
+        if FONT_ARGS:
+            popup_args["title_font"] = FONT_ARGS["font_name"]
+        popup = Popup(**popup_args)
+        cancel.bind(on_release=lambda *_: popup.dismiss())
