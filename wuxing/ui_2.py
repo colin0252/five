@@ -1100,3 +1100,19 @@ class InviteScreen(Screen):
             font_size=dp(12),
         )
         content.add_widget(note_input)
+        buttons = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(42),
+            spacing=dp(8),
+        )
+        cancel = make_button(
+            "取消",
+            height=dp(42),
+            font_size=dp(12.5),
+            background_color=(0.60, 0.60, 0.58, 1),
+        )
+        save = make_button("保存", height=dp(42), font_size=dp(12.5))
+        buttons.add_widget(cancel)
+        buttons.add_widget(save)
+        content.add_widget(buttons)
