@@ -911,3 +911,18 @@ class InviteScreen(Screen):
             )
 
         Thread(target=work, daemon=True).start()
+
+    def _render(self, rows, error=None):
+        self.list_layout.clear_widgets()
+        if error:
+            self.status.text = "读取失败：" + error
+            return
+        if not rows:
+            self.status.text = "还没有邀请码，点上面生成"
+            return
+        unused = len([r for r in rows if not r.get("used")])
+        self.status.text = (
+            "共 " + str(len(rows)) + " 个，未使用 " + str(unused) + " 个"
+        )
+        for item in rows:
+            self.list_layout.add_widget(self._row(item))
