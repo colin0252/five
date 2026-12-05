@@ -889,3 +889,25 @@ class InviteScreen(Screen):
             )
         )
         self.add_widget(root)
+
+    def on_pre_enter(self, *_):
+        self.reload()
+
+    def go_back(self, *_):
+        self.manager.current = "settings"
+
+    def reload(self, *_):
+        self.status.text = "读取中……"
+
+        def work():
+            try:
+                rows = api_client.list_invites(data_dir())
+                error = None
+            except Exception as exc:
+                rows = []
+                error = str(exc)
+            Clock.schedule_once(
+                lambda _dt: self._render(rows, error), 0
+            )
+
+        Thread(target=work, daemon=True).start()
