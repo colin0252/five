@@ -1301,20 +1301,49 @@ def _gan_ten_god(day_gan, gan):
     return TEN_GOD_SHORT.get(ten_god(day_gan, gan), "")
 
 
-def _zhi_ten_god(day_gan, branch):
-    """地支按藏干本气取十神简称。"""
+def _zhi_gods(day_gan, branch):
+    """地支按藏干依次列出十神简称（本气在前）。"""
     from .rules import HIDDEN
 
     hidden = HIDDEN.get(branch) or []
-    if not hidden:
-        return ""
-    return TEN_GOD_SHORT.get(ten_god(day_gan, hidden[0]), "")
+    result = []
+    for gan in hidden[:3]:
+        short = TEN_GOD_SHORT.get(ten_god(day_gan, gan), "")
+        if short:
+            result.append(short)
+    return "".join(result)
 
 
 def _dayun_direction(chart):
     yang_year = GAN.index(chart.year.gan) % 2 == 0
     male = chart.sex == "男"
     return 1 if ((yang_year and male) or ((not yang_year) and (not male))) else -1
+
+
+def _current_dayun(chart):
+    """返回（当前大运干支, 起运虚岁, 当前大运序号）。"""
+    import math
+
+    try:
+        start_age = float(chart.dayun[0].get("起运岁", 0) or 0)
+    except Exception:
+        start_age = 0.0
+    first_xu = int(math.ceil(start_age)) + 1
+    now_year = datetime.now().year
+    index = now_year - chart.birth.year - (first_xu - 1)
+    index = index // 10 if index >= 0 else -1
+    if index < 0:
+        return _xiaoyun(chart)[0], first_xu, -1
+    item = chart.dayun[index] if index < len(chart.dayun) else {}
+    return str(item.get("干支", "")), first_xu, index
+
+
+def _age_now(chart):
+    now = datetime.now()
+    age = now.year - chart.birth.year
+    if (now.month, now.day) < (chart.birth.month, chart.birth.day):
+        age -= 1
+    return age + 1  # 虚岁
 
 
 def _xiaoyun(chart, count=10):
@@ -1336,15 +1365,10 @@ def _start_datetime(detail_screen, chart):
             return None
         aware = chart.birth.replace(tzinfo=zone)
         direction = _dayun_direction(chart)
-        term = _nearest_solar_term(
-            aware.astimezone(timezone.utc), direction
-        )
+        term = _nearest_solar_term(aware.astimezone(timezone.utc), direction)
         if term is None:
             return None
-        days = (
-            abs((term - aware.astimezone(timezone.utc)).total_seconds())
-            / 86400.0
-        )
+        days = abs((term - aware.astimezone(timezone.utc)).total_seconds()) / 86400.0
         return aware + timedelta(days=days / 3.0 * 365.2425)
     except Exception:
         return None
@@ -1460,16 +1484,16 @@ def _build_tab_row(detail, active):
     row = BoxLayout(
         orientation="horizontal",
         size_hint_y=None,
-        height=dp(40),
-        spacing=dp(6),
+        height=dp(44),
+        spacing=dp(0),
     )
-    for key, text in (("overview", "总览"), ("detail", "详细")):
+    for key, text in (("overview", "命盘"), ("detail", "细盘")):
         row.add_widget(
             make_button(
                 text,
-                height=dp(40),
-                font_size=dp(13),
-                background_color=GREEN if key == active else CARD,
+                height=dp(44),
+                font_size=dp(15),
+                background_color=GREEN if key == active else CARD_SOFT,
                 color=(1, 1, 1, 1) if key == active else MUTED,
                 on_release=lambda _btn, k=key: detail.switch_detail_tab(k),
             )
@@ -1480,67 +1504,86 @@ def _build_tab_row(detail, active):
 def _build_head_table(chart):
     card = Card(
         orientation="vertical",
-        padding=[dp(8), dp(6), dp(8), dp(6)],
+        padding=[dp(4), dp(4), dp(4), dp(4)],
         spacing=dp(1),
         size_hint_y=None,
-        height=dp(96),
+        height=dp(104),
         card_color=CARD,
     )
-    grid = GridLayout(cols=7, spacing=dp(1), size_hint_y=None, height=dp(78))
-    headers = ["日期", "流年", "小运", "年柱", "月柱", "日柱", "时柱"]
-    for text in headers:
-        grid.add_widget(_cell(text, 20, 9.5, MUTED))
-    ages = ["", "1岁", "1-2岁", "", "", "", ""]
-    for text in ages:
-        grid.add_widget(_cell(text, 20, 10.5, TEXT))
-    years = [
-        "",
-        str(chart.birth.year),
-        str(chart.birth.year),
-        str(chart.birth.year),
-        "%02d" % chart.birth.month,
-        "%02d" % chart.birth.day,
-        "%02d:%02d" % (chart.birth.hour, chart.birth.minute),
-    ]
-    for text in years:
-        grid.add_widget(_cell(text, 20, 10.5, TEXT))
+    grid = GridLayout(cols=2, spacing=dp(0), size_hint_y=None, height=dp(34))
+    grid.add_widget(_cell("日期", 34, 10, MUTED))
+    inner = GridLayout(cols=6, spacing=dp(0))
+    for text in ("流年", "大运", "年柱", "月柱", "日柱", "时柱"):
+        inner.add_widget(_cell(text, 34, 10, MUTED))
+    grid.add_widget(inner)
     card.add_widget(grid)
+
+    dayun_gz, first_xu, dayun_index = _current_dayun(chart)
+    dayun_age = first_xu + max(dayun_index, 0) * 10
+    dayun_year = chart.birth.year + dayun_age - 1
+    rows = [
+        ("岁", [_age_now(chart), dayun_age]),
+        ("年", [datetime.now().year, dayun_year]),
+        ("", [chart.birth.year, chart.birth.month, chart.birth.day,
+              "%02d:%02d" % (chart.birth.hour, chart.birth.minute)]),
+    ]
+    for label, values in rows:
+        row = GridLayout(cols=2, spacing=dp(0), size_hint_y=None, height=dp(22))
+        row.add_widget(_cell(label, 22, 9.5, MUTED))
+        inner = GridLayout(cols=6, spacing=dp(0))
+        if label == "":
+            inner.add_widget(_cell("", 22, 9.5, MUTED))
+            inner.add_widget(_cell("", 22, 9.5, MUTED))
+            inner.add_widget(_cell(str(values[0]), 22, 10.5, TEXT))
+            inner.add_widget(_cell("%02d" % values[1], 22, 10.5, TEXT))
+            inner.add_widget(_cell("%02d" % values[2], 22, 10.5, TEXT))
+            inner.add_widget(_cell(values[3], 22, 10.5, TEXT))
+        else:
+            inner.add_widget(_cell(str(values[0]), 22, 10.5, TEXT))
+            inner.add_widget(_cell(str(values[1]), 22, 10.5, TEXT))
+            for _ in range(4):
+                inner.add_widget(_cell("", 22, 10.5, TEXT))
+        row.add_widget(inner)
+        card.add_widget(row)
     return card
 
 
 def _build_ganzhi_table(chart):
     card = Card(
         orientation="vertical",
-        padding=[dp(8), dp(6), dp(8), dp(6)],
-        spacing=dp(2),
+        padding=[dp(4), dp(5), dp(4), dp(5)],
+        spacing=dp(3),
         size_hint_y=None,
-        height=dp(128),
+        height=dp(132),
         card_color=CARD,
     )
-    xiaoyun = _xiaoyun(chart)[0]
+    dayun_gz, _first_xu, _index = _current_dayun(chart)
     columns = [
-        ("流年", _year_gz(chart.birth.year)),
-        ("小运", xiaoyun),
-        ("年柱", chart.year.ganzhi),
-        ("月柱", chart.month.ganzhi),
-        ("日柱", chart.day.ganzhi),
-        ("时柱", chart.hour.ganzhi),
+        _year_gz(chart.birth.year),
+        dayun_gz,
+        chart.year.ganzhi,
+        chart.month.ganzhi,
+        chart.day.ganzhi,
+        chart.hour.ganzhi,
     ]
     day_gan = chart.day.gan
     for row_name, index in (("天干", 0), ("地支", 1)):
-        row = GridLayout(cols=7, spacing=dp(1), size_hint_y=None, height=dp(52))
-        row.add_widget(_row_label(row_name, 52, 10))
-        for _label, gz in columns:
+        row = GridLayout(cols=7, spacing=dp(0), size_hint_y=None, height=dp(58))
+        row.add_widget(_row_label(row_name, 58, 10))
+        for gz in columns:
             char = gz[index]
-            if index == 0:
-                god = _gan_ten_god(day_gan, char)
-                color = elem_color(char)
-            else:
-                god = _zhi_ten_god(day_gan, char)
-                color = elem_color(char)
             cell = BoxLayout(orientation="vertical", spacing=dp(0))
-            cell.add_widget(_cell(char, 32, 20, color, bold=True))
-            cell.add_widget(_cell(god, 15, 8, MUTED))
+            cell.add_widget(
+                _cell(char, 34, 21, elem_color(char), bold=True)
+            )
+            if index == 0:
+                if char == day_gan:
+                    god = "元男" if chart.sex == "男" else "元女"
+                else:
+                    god = _gan_ten_god(day_gan, char)
+                cell.add_widget(_cell(god, 16, 8.5, MUTED))
+            else:
+                cell.add_widget(_cell(_zhi_gods(day_gan, char), 16, 8, MUTED))
             row.add_widget(cell)
         card.add_widget(row)
     return card
@@ -1592,14 +1635,11 @@ def _build_changsheng_table(chart):
     for title, mode in (("长生宫", "cs"), ("空亡", "xk")):
         row = GridLayout(cols=7, spacing=dp(1), size_hint_y=None, height=dp(34))
         row.add_widget(_row_label(title, 34, 10))
-        kong = _xun_kong(chart.day.ganzhi)
         for gz in gzs:
             if mode == "cs":
                 text = _chang_sheng(day_gan, gz[1])
-            elif gz[1] in kong:
-                text = gz[1] + "空"
             else:
-                text = ""
+                text = _xun_kong(gz)
             row.add_widget(_cell(text, 34, 10.5, TEXT))
         card.add_widget(row)
     return card
@@ -1617,7 +1657,7 @@ def _build_dayun_table(detail, chart):
     start_age = float(chart.dayun[0].get("起运岁", 0) or 0)
     import math
 
-    first_xu = max(3, int(math.ceil(start_age)))
+    first_xu = int(math.ceil(start_age)) + 1
     birth_year = chart.birth.year
     xiaoyun = _xiaoyun(chart)[0]
     dayun_items = chart.dayun[:8]
@@ -1633,10 +1673,10 @@ def _build_dayun_table(detail, chart):
         current_index = -1
 
     cols = 2 + len(dayun_items)
-    ages = ["", "1-2岁"]
+    ages = ["", "1-%d" % (first_xu - 1)]
     for index in range(len(dayun_items)):
         ages.append(str(first_xu + index * 10) + "岁")
-    years = ["", str(birth_year)]
+    years = ["", ""]
     for index in range(len(dayun_items)):
         years.append(str(birth_year + (first_xu - 1) + index * 10))
 
@@ -1676,36 +1716,38 @@ def _dayun_cell(gz, highlight):
 def _build_liunian_table(detail, chart):
     card = Card(
         orientation="vertical",
-        padding=[dp(8), dp(6), dp(8), dp(6)],
+        padding=[dp(4), dp(4), dp(4), dp(4)],
         spacing=dp(2),
         size_hint_y=None,
         height=dp(84),
         card_color=CARD,
     )
+    _gz, first_xu, dayun_index = _current_dayun(chart)
+    start = chart.birth.year + first_xu - 1 + max(dayun_index, 0) * 10
     now_year = datetime.now().year
-    start = chart.birth.year
-    if now_year > start:
-        start = now_year
-    years = [start + i for i in range(6)]
-    grid_label = GridLayout(cols=1, spacing=dp(0), size_hint_y=None, height=dp(20))
-    grid_label.add_widget(_cell("流年", 20, 9, MUTED))
-    card.add_widget(grid_label)
-    grid = GridLayout(cols=6, spacing=dp(2), size_hint_y=None, height=dp(52))
+    years = [start + i for i in range(10)]
+    label_row = GridLayout(cols=7, spacing=dp(0), size_hint_y=None, height=dp(20))
+    label_row.add_widget(_cell("流年", 20, 9, MUTED))
+    for _ in range(6):
+        label_row.add_widget(_cell("", 20, 8, MUTED))
+    card.add_widget(label_row)
+    grid = GridLayout(cols=10, spacing=dp(0), size_hint_y=None, height=dp(26))
+    for year in years:
+        grid.add_widget(_cell(str(year), 26, 8, MUTED))
+    card.add_widget(grid)
+    grid2 = GridLayout(cols=10, spacing=dp(0), size_hint_y=None, height=dp(24))
     for year in years:
         gz = _year_gz(year)
-        cell = BoxLayout(orientation="vertical", spacing=dp(0))
-        cell.add_widget(_cell(str(year), 18, 8.5, MUTED))
-        cell.add_widget(
+        grid2.add_widget(
             _cell(
                 gz,
-                30,
-                13 if year != now_year else 14,
+                24,
+                12,
                 elem_color(gz[0]),
                 bold=(year == now_year),
             )
         )
-        grid.add_widget(cell)
-    card.add_widget(grid)
+    card.add_widget(grid2)
     return card
 
 
@@ -1714,7 +1756,7 @@ def _build_start_card(detail, chart):
     if start_dt is None:
         text = "起运时间：—"
     else:
-        text = "起运时间：" + start_dt.strftime("%Y-%m-%d %H:%M:%S")
+        text = "起运时间：" + str(start_dt.year) + "年" + str(start_dt.month) + "月"
     card = Card(
         orientation="vertical",
         padding=[dp(12), dp(8), dp(12), dp(8)],
@@ -1727,22 +1769,142 @@ def _build_start_card(detail, chart):
     return card
 
 
-def _build_he_card(chart):
-    hint = _he_hua_hint(chart) or "—"
+SIX_HE = {
+    "子丑": "土", "寅亥": "木", "卯戌": "火",
+    "辰酉": "金", "巳申": "水", "午未": "土",
+}
+SAN_HE = {
+    "申子辰": "水", "亥卯未": "木", "寅午戌": "火", "巳酉丑": "金",
+}
+SAN_HUI = {
+    "寅卯辰": "木", "巳午未": "火", "申酉戌": "金", "亥子丑": "水",
+}
+SIX_CHONG = ["子午", "丑未", "寅申", "卯酉", "辰戌", "巳亥"]
+SIX_HAI = ["子未", "丑午", "寅巳", "卯辰", "申亥", "酉戌"]
+SIX_PO = ["子酉", "丑辰", "寅亥", "卯午", "巳申", "未戌"]
+AN_HE = ["子巳", "午亥", "卯申", "寅丑"]
+ZI_XING = ["辰辰", "午午", "酉酉", "亥亥"]
+
+
+def _zhi_hints(chart):
+    """四柱地支的合、冲、害、破、刑提示。"""
+    zhis = [chart.year.zhi, chart.month.zhi, chart.day.zhi, chart.hour.zhi]
+    found = []
+    pairs = []
+    for i in range(len(zhis)):
+        for j in range(i + 1, len(zhis)):
+            pairs.append((zhis[i], zhis[j]))
+
+    for first, second in pairs:
+        pair = "".join(sorted([first, second], key=ZHI.index))
+        # 六合
+        for key, element in SIX_HE.items():
+            if set(key) == set(pair):
+                _add(found, first + second + "可合" + element + "局")
+        # 三合（四柱中三字齐全）
+        for key, element in SAN_HE.items():
+            if all(ch in zhis for ch in key):
+                _add(found, key[0] + key[1] + key[2] + "可合" + element + "局")
+        # 三会
+        for key, element in SAN_HUI.items():
+            if all(ch in zhis for ch in key):
+                _add(found, key[0] + key[1] + key[2] + "可会" + element + "局")
+        # 半合
+        for key, element in SAN_HE.items():
+            if pair in (key[0] + key[1], key[1] + key[2]):
+                _add(found, first + second + "可半合" + element + "局")
+        if pair in SIX_CHONG or pair[::-1] in SIX_CHONG:
+            _add(found, first + second + "可相冲")
+        if pair in SIX_HAI or pair[::-1] in SIX_HAI:
+            _add(found, first + second + "可相害")
+        if pair in SIX_PO or pair[::-1] in SIX_PO:
+            _add(found, first + second + "可相破")
+        if pair in AN_HE or pair[::-1] in AN_HE:
+            _add(found, first + second + "可暗合")
+        # 相刑
+        if pair in ("子卯", "卯子"):
+            _add(found, first + second + "可相刑")
+        if pair in ("寅巳", "巳寅", "巳申", "申巳", "寅申", "申寅"):
+            _add(found, first + second + "可相刑")
+        if pair in ("丑戌", "戌丑", "未戌", "戌未", "丑未", "未丑"):
+            _add(found, first + second + "可相刑")
+        if pair in ZI_XING:
+            _add(found, first + second + "可自刑")
+    return "，".join(found) if found else "无合局的关系"
+
+
+def _add(items, text):
+    if text not in items:
+        items.append(text)
+
+
+def _build_hint_card(chart):
+    good = _he_hua_hint(chart) or "无合局的关系"
+    zhi_hint = _zhi_hints(chart)
+    lines = 1 + max(1, (len(zhi_hint) + 15) // 16)
+    height = 30 + 22 * lines
     card = Card(
         orientation="vertical",
-        padding=[dp(12), dp(8), dp(12), dp(8)],
+        padding=[dp(10), dp(6), dp(10), dp(6)],
         spacing=dp(0),
         size_hint_y=None,
-        height=dp(48),
+        height=dp(height),
         card_color=CARD,
     )
     card.add_widget(
         make_label(
-            "天干提示：" + hint,
-            font_size=dp(11.5),
+            "【时间局提示】",
+            font_size=dp(11),
+            bold=True,
+            color=GREEN,
+            halign="center",
+            height=dp(24),
+        )
+    )
+    card.add_widget(
+        make_label(
+            "天干提示：" + good,
+            font_size=dp(10.5),
             color=TEXT,
-            height=dp(28),
+            height=dp(22),
+        )
+    )
+    card.add_widget(
+        make_label(
+            "地支提示：" + zhi_hint,
+            font_size=dp(10.5),
+            color=TEXT,
+            height=dp(22 * lines),
+        )
+    )
+    return card
+
+
+def _build_note_card():
+    card = Card(
+        orientation="vertical",
+        padding=[dp(10), dp(6), dp(10), dp(6)],
+        spacing=dp(2),
+        size_hint_y=None,
+        height=dp(76),
+        card_color=CARD,
+    )
+    card.add_widget(
+        make_label(
+            "笔记",
+            font_size=dp(12),
+            bold=True,
+            color=GREEN,
+            halign="center",
+            height=dp(24),
+        )
+    )
+    card.add_widget(
+        make_label(
+            "点此编辑看局备注",
+            font_size=dp(9.5),
+            color=MUTED,
+            height=dp(32),
         )
     )
     return card
@@ -1779,7 +1941,8 @@ def _render_detail_page(detail, chart):
     detail.body.add_widget(_build_dayun_table(detail, chart))
     detail.body.add_widget(_build_liunian_table(detail, chart))
     detail.body.add_widget(_build_start_card(detail, chart))
-    detail.body.add_widget(_build_he_card(chart))
+    detail.body.add_widget(_build_hint_card(chart))
+    detail.body.add_widget(_build_note_card())
     detail.body.add_widget(Widget(size_hint_y=None, height=dp(10)))
 
 
