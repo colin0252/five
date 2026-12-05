@@ -696,3 +696,13 @@ def _build_account_card(settings, refresh):
             )
         )
         card.add_widget(row)
+    else:
+        card.add_widget(
+            make_label(
+                "未登录",
+                font_size=dp(12.5),
+                bold=True,
+                color=TEXT,
+                height=dp(22),
+            )
+        )
