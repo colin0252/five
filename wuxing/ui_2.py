@@ -1179,3 +1179,12 @@ class InviteScreen(Screen):
             font_size=dp(12.5),
             background_color=(0.60, 0.60, 0.58, 1),
         )
+        confirm = make_button(
+            "删除",
+            height=dp(42),
+            font_size=dp(12.5),
+            background_color=RED,
+        )
+        buttons.add_widget(cancel)
+        buttons.add_widget(confirm)
+        content.add_widget(buttons)
