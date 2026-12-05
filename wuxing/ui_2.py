@@ -628,3 +628,22 @@ def _find_content(settings):
         if isinstance(child, BoxLayout):
             return child
     return None
+
+
+def _build_account_card(settings, refresh):
+    """构建账号卡片（每次调用都重新建）。"""
+    try:
+        account = api_client.load_account(data_dir())
+    except Exception:
+        account = {"nickname": "", "username": "", "token": ""}
+    logged = bool(account.get("token"))
+    role = current_role() if logged else ""
+
+    card = Card(
+        orientation="vertical",
+        padding=[dp(12), dp(8), dp(12), dp(8)],
+        spacing=dp(3),
+        size_hint_y=None,
+        height=dp(136 if logged else 96),
+        card_color=CARD,
+    )
