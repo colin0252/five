@@ -1093,3 +1093,10 @@ class InviteScreen(Screen):
                 height=dp(26),
             )
         )
+        note_input = make_input(
+            text=current,
+            hint_text="例如 给张三",
+            height=dp(40),
+            font_size=dp(12),
+        )
+        content.add_widget(note_input)
