@@ -668,3 +668,9 @@ def _build_account_card(settings, refresh):
                 height=dp(18),
             )
         )
+        row = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(38),
+            spacing=dp(6),
+        )
