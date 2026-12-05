@@ -387,3 +387,46 @@ class LoginPopup(Popup):
             return
         if self.mode == "register" and not self.invite_input.text.strip():
             self.message.text = "注册必须填写邀请码"
+            return
+        self._busy = True
+        self.submit_button.disabled = True
+        self.message.text = "请稍候……"
+        mode = self.mode
+        nickname = self.nickname_input.text.strip()
+        invite = self.invite_input.text.strip()
+
+        def work():
+            try:
+                if mode == "register":
+                    api_client.register(
+                        data_dir(), username, password, nickname, invite
+                    )
+                else:
+                    api_client.login(data_dir(), username, password)
+                try:
+                    info = api_client.profile(data_dir())
+                    persist_role((info or {}).get("role", ""))
+                except Exception:
+                    persist_role("")
+                error = None
+            except Exception as exc:
+                error = str(exc)
+            Clock.schedule_once(lambda _dt: self._done(error), 0)
+
+        Thread(target=work, daemon=True).start()
+
+    def _done(self, error):
+        self._busy = False
+        self.submit_button.disabled = False
+        if error:
+            self.message.text = "失败：" + error
+            return
+        self.password_input.text = ""
+        self.dismiss()
+        if self.on_success is not None:
+            try:
+                self.on_success()
+            except Exception:
+                traceback.print_exc()
+
+
