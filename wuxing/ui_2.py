@@ -1158,3 +1158,4 @@ class InviteScreen(Screen):
                 color=TEXT,
                 height=dp(30),
             )
+        )
