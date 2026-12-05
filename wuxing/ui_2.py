@@ -782,3 +782,110 @@ class InviteScreen(Screen):
             height=dp(42),
             spacing=dp(8),
         )
+        top.add_widget(
+            make_button(
+                "‹ 返回",
+                size_hint=(None, None),
+                size=(dp(70), dp(33)),
+                font_size=dp(12),
+                background_color=(0.420, 0.450, 0.410, 1),
+                on_release=self.go_back,
+            )
+        )
+        top.add_widget(
+            make_label(
+                "邀请码管理",
+                font_size=dp(19),
+                bold=True,
+                color=GREEN,
+                height=dp(38),
+            )
+        )
+        root.add_widget(top)
+
+        gen_card = Card(
+            orientation="vertical",
+            padding=dp(10),
+            spacing=dp(4),
+            size_hint_y=None,
+            height=dp(150),
+            card_color=CARD,
+        )
+        gen_card.add_widget(
+            make_label(
+                "生成新邀请码",
+                font_size=dp(11.5),
+                bold=True,
+                color=GREEN,
+                height=dp(20),
+            )
+        )
+        row = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(38),
+            spacing=dp(6),
+        )
+        self.count_input = make_input(
+            text="1",
+            hint_text="数量",
+            height=dp(38),
+            font_size=dp(12),
+            padding=[dp(8), dp(8), dp(8), dp(8)],
+        )
+        self.note_input = make_input(
+            hint_text="备注，例如 给张三",
+            height=dp(38),
+            font_size=dp(12),
+            padding=[dp(8), dp(8), dp(8), dp(8)],
+        )
+        row.add_widget(self.count_input)
+        row.add_widget(self.note_input)
+        row.add_widget(
+            make_button(
+                "生成",
+                size_hint=(None, None),
+                size=(dp(60), dp(38)),
+                font_size=dp(12.5),
+                on_release=self.generate,
+            )
+        )
+        gen_card.add_widget(row)
+        self.status = make_label(
+            "",
+            font_size=dp(9.5),
+            color=ORANGE,
+            height=dp(20),
+        )
+        gen_card.add_widget(self.status)
+        gen_card.add_widget(
+            make_label(
+                "普通用户注册时必须填这里的码",
+                font_size=dp(9),
+                color=MUTED,
+                height=dp(18),
+            )
+        )
+        root.add_widget(gen_card)
+
+        self.list_layout = GridLayout(
+            cols=1,
+            spacing=dp(5),
+            size_hint_y=None,
+        )
+        self.list_layout.bind(
+            minimum_height=self.list_layout.setter("height")
+        )
+        scroll = ScrollView(do_scroll_x=False, bar_width=dp(2))
+        scroll.add_widget(self.list_layout)
+        root.add_widget(scroll)
+        root.add_widget(
+            make_button(
+                "刷新",
+                height=dp(40),
+                font_size=dp(12.5),
+                background_color=(0.360, 0.440, 0.380, 1),
+                on_release=self.reload,
+            )
+        )
+        self.add_widget(root)
