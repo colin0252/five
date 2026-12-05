@@ -706,3 +706,11 @@ def _build_account_card(settings, refresh):
                 height=dp(22),
             )
         )
+        card.add_widget(
+            make_label(
+                "登录后可同步时间局到云端；不登录也能正常使用。",
+                font_size=dp(9.5),
+                color=MUTED,
+                height=dp(20),
+            )
+        )
