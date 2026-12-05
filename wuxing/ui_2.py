@@ -723,3 +723,14 @@ def _build_account_card(settings, refresh):
             )
         )
     return card
+
+
+def _do_logout(refresh):
+    def work():
+        try:
+            api_client.logout(data_dir())
+        except Exception:
+            pass
+        Clock.schedule_once(lambda _dt: refresh(), 0)
+
+    Thread(target=work, daemon=True).start()
