@@ -926,3 +926,9 @@ class InviteScreen(Screen):
         )
         for item in rows:
             self.list_layout.add_widget(self._row(item))
+
+    def copy_code(self, code):
+        if copy_text(code):
+            self.status.text = "已复制：" + code
+        else:
+            self.status.text = "复制失败，请截图后手动输入"
