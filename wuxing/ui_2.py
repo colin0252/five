@@ -675,3 +675,4 @@ def _build_account_card(settings, refresh):
             spacing=dp(6),
         )
         if role == "admin":
+            row.add_widget(
