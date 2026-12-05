@@ -1133,3 +1133,14 @@ class InviteScreen(Screen):
             def work():
                 try:
                     api_client.note_invite(data_dir(), code, value)
+                    error = None
+                except Exception as exc:
+                    error = str(exc)
+                Clock.schedule_once(
+                    lambda _dt: self._after(error, popup), 0
+                )
+
+            Thread(target=work, daemon=True).start()
+
+        save.bind(on_release=do_save)
+        popup.open()
