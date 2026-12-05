@@ -953,3 +953,23 @@ class InviteScreen(Screen):
             size_hint_y=None,
             height=dp(26),
         )
+        head.add_widget(
+            make_label(
+                ("★ " if flagged else "") + code,
+                font_size=dp(15),
+                bold=True,
+                color=(GOLD if flagged else TEXT),
+                height=dp(26),
+            )
+        )
+        head.add_widget(Widget())
+        head.add_widget(
+            make_label(
+                ("已用 " + used_by) if used else "未使用",
+                font_size=dp(9.5),
+                color=MUTED,
+                halign="right",
+                height=dp(26),
+            )
+        )
+        card.add_widget(head)
