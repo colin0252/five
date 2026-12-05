@@ -1129,7 +1129,3 @@ class InviteScreen(Screen):
 
         def do_save(*_):
             value = note_input.text.strip()
-
-            def work():
-                try:
-                    api_client.note_invite(data_dir(), code, value)
