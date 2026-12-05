@@ -973,3 +973,59 @@ class InviteScreen(Screen):
             )
         )
         card.add_widget(head)
+        card.add_widget(
+            make_label(
+                ("备注：" + note) if note else "备注：无",
+                font_size=dp(9.5),
+                color=MUTED,
+                height=dp(18),
+            )
+        )
+        actions = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(34),
+            spacing=dp(4),
+        )
+        actions.add_widget(
+            make_button(
+                "复制",
+                height=dp(34),
+                font_size=dp(10.5),
+                background_color=(0.30, 0.52, 0.72, 1),
+                on_release=lambda _btn, c=code: self.copy_code(c),
+            )
+        )
+        actions.add_widget(
+            make_button(
+                "取消标记" if flagged else "标记",
+                height=dp(34),
+                font_size=dp(10.5),
+                background_color=(
+                    (0.86, 0.78, 0.50, 1) if flagged else CARD_SOFT
+                ),
+                color=(1, 1, 1, 1) if flagged else TEXT,
+                on_release=lambda _btn, c=code: self.toggle_flag(c),
+            )
+        )
+        actions.add_widget(
+            make_button(
+                "备注",
+                height=dp(34),
+                font_size=dp(10.5),
+                background_color=CARD_SOFT,
+                color=TEXT,
+                on_release=lambda _btn, c=code, n=note: self.edit_note(c, n),
+            )
+        )
+        actions.add_widget(
+            make_button(
+                "删除",
+                height=dp(34),
+                font_size=dp(10.5),
+                background_color=RED,
+                on_release=lambda _btn, c=code: self.delete_code(c),
+            )
+        )
+        card.add_widget(actions)
+        return card
