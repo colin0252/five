@@ -714,3 +714,12 @@ def _build_account_card(settings, refresh):
                 height=dp(20),
             )
         )
+        card.add_widget(
+            make_button(
+                "登录 / 注册",
+                height=dp(38),
+                font_size=dp(13),
+                on_release=lambda *_: LoginPopup(on_success=refresh).open(),
+            )
+        )
+    return card
