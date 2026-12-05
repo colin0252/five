@@ -1198,3 +1198,25 @@ class InviteScreen(Screen):
             popup_args["title_font"] = FONT_ARGS["font_name"]
         popup = Popup(**popup_args)
         cancel.bind(on_release=lambda *_: popup.dismiss())
+
+        def do_delete(*_):
+            def work():
+                try:
+                    api_client.delete_invite(data_dir(), code)
+                    error = None
+                except Exception as exc:
+                    error = str(exc)
+                Clock.schedule_once(
+                    lambda _dt: self._after(error, popup), 0
+                )
+
+            Thread(target=work, daemon=True).start()
+
+        confirm.bind(on_release=do_delete)
+        popup.open()
+
+    def _after(self, error, popup=None):
+        if popup is not None:
+            popup.dismiss()
+        self.status.text = ("失败：" + error) if error else ""
+        self.reload()
