@@ -1144,3 +1144,17 @@ class InviteScreen(Screen):
 
         save.bind(on_release=do_save)
         popup.open()
+
+    def delete_code(self, code):
+        content = BoxLayout(
+            orientation="vertical",
+            padding=dp(12),
+            spacing=dp(6),
+        )
+        content.add_widget(
+            make_label(
+                "确定删除邀请码 " + code + "？",
+                font_size=dp(12.5),
+                color=TEXT,
+                height=dp(30),
+            )
