@@ -2160,7 +2160,7 @@ def install():
 
     def home_open_settings(self, *_):
         try:
-            original_home_open_settings(self, *_
+            original_home_open_settings(self, *_)
         except Exception:
             traceback.print_exc()
         try:
