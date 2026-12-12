@@ -500,55 +500,145 @@ class LunarBazi:
 
 
 # ------------------------------------------------------------
+# 节气（按“日”取，与 小双排盘 dayunCal 一致）
+# index: 1=小寒 2=大寒 3=立春 … 23=大雪 24=冬至
+# ------------------------------------------------------------
+def get_term_datetime(year, index):
+    """返回某年第 index 个节气的 UTC 时刻。index 从 1 开始（1=小寒）。"""
+    target = (285.0 + (index - 1) * 15.0) % 360.0
+    start = datetime(year, 1, 1, tzinfo=UTC)
+    return find_longitude_time(start, target, direction=1, max_days=370)
+
+
+def get_term_local(year, index, zone=None):
+    dt = get_term_datetime(year, index)
+    if dt is None:
+        return None
+    if zone is None:
+        zone = ZoneInfo("Asia/Shanghai")
+    return dt.astimezone(zone)
+
+
+def get_term_day(year, index, zone=None):
+    local = get_term_local(year, index, zone)
+    return local.day if local else 0
+
+
+def get_term_hour(year, index, zone=None):
+    local = get_term_local(year, index, zone)
+    return local.hour if local else 0
+
+
+def _date_diff(a, b):
+    """(年,月,日) 相减，返回 a - b 的天数。"""
+    da = datetime(a[0], a[1], a[2])
+    db = datetime(b[0], b[1], b[2])
+    return (da - db).days
+
+
+MONTH_ZHI_ORDER = ("寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥", "子", "丑")
+
+
+def jie_by_month_index(year, n):
+    """月支序号 n（寅=0 … 丑=11）对应的“节”时刻（UTC）。"""
+    target = (315.0 + (n % 12) * 30.0) % 360.0
+    start_year = year + 1 if n == 11 else year
+    start = datetime(start_year, 1, 1, tzinfo=UTC)
+    return find_longitude_time(start, target, direction=1, max_days=370)
+
+
+def jie_by_month_index_next(year, n):
+    """下一个“节”时刻（UTC）。"""
+    if n >= 11:
+        return jie_by_month_index(year + 1, 0)
+    return jie_by_month_index(year, n + 1)
+
+
+def build_shun(year_gan, gender_flag):
+    """gender_flag：0=男 1=女。返回 1=顺排 0=逆排（同 dayunCal.buildShun）。"""
+    yang = year_gan in ("甲", "丙", "戊", "庚", "壬")
+    if yang:
+        return 1 if gender_flag == 0 else 0
+    return 0 if gender_flag == 0 else 1
+
+
+def cal_days(year, month, day, hour, forward, zone=None):
+    """出生日到本节令的天数（同 dayunCal.calDays）。"""
+    if month == 1:
+        d = (year - 1, 12, get_term_day(year - 1, 23, zone))
+    else:
+        d = (year, month - 1, get_term_day(year, 2 * month - 3, zone))
+
+    i_day = get_term_day(year, 2 * month - 1, zone)
+
+    if month == 12:
+        s = (year + 1, 1, get_term_day(year + 1, 1, zone))
+    else:
+        s = (year, month + 1, get_term_day(year, 2 * month + 1, zone))
+
+    if forward:
+        if day < i_day:
+            g = i_day - day
+        elif day == i_day:
+            jie_hour = get_term_hour(year, 2 * month - 1, zone)
+            g = (i_day - day) if hour < jie_hour else _date_diff(s, (year, month, day))
+        else:
+            g = _date_diff(s, (year, month, day))
+    else:
+        if day > i_day:
+            g = day - i_day
+        elif day == i_day:
+            jie_hour = get_term_hour(year, 2 * month - 1, zone)
+            g = (day - i_day) if hour > jie_hour else _date_diff((year, month, day), d)
+        else:
+            g = _date_diff((year, month, day), d)
+    return g
+
+
+def cal_yun_start(year, month, day, hour, year_gan, gender_flag, zone=None):
+    """起运（起运年, 起运月, 天数）——同 dayunCal.calYunStart。"""
+    forward = build_shun(year_gan, gender_flag) == 1
+    u = int(round(cal_days(year, month, day, hour, forward, zone)))
+    i = int(u / 3)
+    l = int(u % 3 * 4)
+    if i >= 10:
+        l = 0
+    d = year + i
+    y = month + l
+    if y > 12:
+        d += 1
+        y -= 12
+    return d, y, u
+
+
+# ------------------------------------------------------------
 # 运
 # ------------------------------------------------------------
 class Yun:
     def __init__(self, eight_char, gender, sect=1):
         self._bazi = eight_char
         self._gender = gender  # 1男 0女
-        yang = eight_char.getYearGanIndex() % 2 == 0
-        man = gender == 1
-        self._forward = (yang and man) or ((not yang) and (not man))
         self._sect = sect
-        self._compute_start(sect)
-
-    def _compute_start(self, sect):
-        prev_jie = self._bazi.getPrevJie()
-        next_jie = self._bazi.getNextJie()
-        birth = self._bazi.aware
-        start = birth if self._forward else prev_jie.astimezone(birth.tzinfo)
-        end = next_jie.astimezone(birth.tzinfo) if self._forward else birth
-        self._start = start
-        self._end = end
-
-        if sect == 2:
-            minutes = int((end - start).total_seconds() // 60)
-            year = minutes // 4320
-            minutes -= year * 4320
-            month = minutes // 360
-            minutes -= month * 360
-            day = minutes // 12
-            minutes -= day * 12
-            hour = minutes * 2
-        else:
-            end_index = 11 if end.hour == 23 else _time_zhi_index(end)
-            start_index = 11 if start.hour == 23 else _time_zhi_index(start)
-            hour_diff = end_index - start_index
-            day_diff = (end.date() - start.date()).days
-            if hour_diff < 0:
-                hour_diff += 12
-                day_diff -= 1
-            month_diff = int(hour_diff * 10 / 30)
-            month = day_diff * 4 + month_diff
-            day = hour_diff * 10 - month_diff * 30
-            year = int(month / 12)
-            month -= year * 12
-            hour = 0
-
-        self._start_year = year
-        self._start_month = month
-        self._start_day = day
-        self._start_hour = hour
+        self._forward = build_shun(eight_char.getYearGan(), 0 if gender == 1 else 1) == 1
+        zone = eight_char.aware.tzinfo
+        d, y, u = cal_yun_start(
+            eight_char.birth.year,
+            eight_char.birth.month,
+            eight_char.birth.day,
+            eight_char.birth.hour,
+            eight_char.getYearGan(),
+            0 if gender == 1 else 1,
+            zone,
+        )
+        self._start_solar_year = d
+        self._start_solar_month = y
+        self._start_days = u
+        self._start_year = d - eight_char.birth.year
+        self._start_month = y - eight_char.birth.month
+        if self._start_month < 0:
+            self._start_month += 12
+        self._start_day = 0
+        self._start_hour = 0
 
     def isForward(self):
         return self._forward
@@ -565,12 +655,17 @@ class Yun:
     def getStartHour(self):
         return self._start_hour
 
+    def getStartDays(self):
+        return self._start_days
+
+    def getStartSolarYear(self):
+        return self._start_solar_year
+
+    def getStartSolarMonth(self):
+        return self._start_solar_month
+
     def getStartSolar(self):
-        dt = self._bazi.birth
-        dt = _add_years(dt, self._start_year)
-        dt = _add_months(dt, self._start_month)
-        dt = dt + timedelta(days=self._start_day, hours=self._start_hour)
-        return dt
+        return datetime(self._start_solar_year, self._start_solar_month, 1)
 
     def getDaYun(self, n=10):
         return [DaYun(self, i) for i in range(n)]
@@ -731,6 +826,73 @@ class XiaoYun:
 
 
 # ------------------------------------------------------------
+# 八字反查公历（同 小双排盘 bazi2Solar.bazi2Date）
+# ------------------------------------------------------------
+def bazi2solar(bazi_text, same_day=True, year_min=1911, year_max=2100):
+    """八字反查公历。
+
+    bazi_text：8 个字，如 "丁卯甲辰辛卯丙申"
+    same_day：True = 23 点算当日；False = 23 点算次日
+    返回：["yyyy-MM-dd HH:00", ...]
+    """
+    text = "".join(str(bazi_text or "").split())
+    if len(text) < 8:
+        return []
+    year_gz, month_gz, day_gz, time_gz = text[0:2], text[2:4], text[4:6], text[6:8]
+    try:
+        time_index = ZHI.index(time_gz[1])
+        day_index = pair_index(day_gz)
+        month_index = MONTH_ZHI_ORDER.index(month_gz[1])
+        year_index = pair_index(year_gz)
+    except Exception:
+        return []
+
+    # 原算法：t == 1 时 23 点算当日 → lunar 的 sect 2
+    sect = 2 if same_day else 1
+    s = year_index - 36
+    if s < 0:
+        s += 60
+
+    zone = ZoneInfo("Asia/Shanghai")
+    results = []
+    for g in range(4):
+        u = 1900 + s + 60 * g
+        if u >= year_max or u < year_min:
+            continue
+        lower = jie_by_month_index(u, month_index)
+        upper = jie_by_month_index_next(u, month_index)
+        if lower is None or upper is None:
+            continue
+        lower_local = lower.astimezone(zone)
+        upper_local = upper.astimezone(zone)
+        probe = LunarBazi(
+            datetime(lower_local.year, lower_local.month, lower_local.day, lower_local.hour),
+            timezone_info=zone,
+            sect=sect,
+        )
+        z = day_index - pair_index(probe.getDay())
+        if z < 0:
+            z += 60
+        if lower_local.hour == 23:
+            z += 1
+        h = lower_local + timedelta(days=z)
+        hour_value = 23 if time_index == 0 else 1 + 2 * (time_index - 1)
+        h = h.replace(hour=hour_value, minute=0, second=0, microsecond=0)
+        if sect != 2 and h.hour == 23:
+            h = h - timedelta(days=1)
+        if h >= upper_local:
+            continue
+        check = LunarBazi(
+            datetime(h.year, h.month, h.day, h.hour),
+            timezone_info=zone,
+            sect=sect,
+        )
+        if check.toString() == text:
+            results.append(h.strftime("%Y-%m-%d %H:00"))
+    return results
+
+
+# ------------------------------------------------------------
 # 与 App 对接的 Chart
 # ------------------------------------------------------------
 @dataclass
@@ -887,8 +1049,8 @@ def build_chart(birth, longitude, sex, latitude=None, timezone_info=None,
         shen_gong_na_yin=bazi.getShenGongNaYin(),
         qiyun_start=start_solar,
         qiyun_age=yun.getDaYun(10)[1].getStartAge(),
-        qiyun_year=yun.getStartYear(),
-        qiyun_month=yun.getStartMonth(),
+        qiyun_year=yun.getStartSolarYear(),
+        qiyun_month=yun.getStartSolarMonth(),
         qiyun_day=yun.getStartDay(),
         qiyun_hour=yun.getStartHour(),
         dayun_detail=dayun,
