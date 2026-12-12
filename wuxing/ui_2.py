@@ -29,6 +29,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.widget import Widget
 
 from . import api_client
+from . import lunar_bazi
 from . import ui as ui_mod
 from .ui import (
     CARD,
@@ -1738,7 +1739,11 @@ def _start_datetime(detail_screen, chart):
 
 
 def _qiyun_xu(detail, chart):
-    """起运虚岁：起运年份 - 出生年份 + 1（与主流排盘软件一致）。"""
+    """起运虚岁：优先用排盘引擎给的值，否则自己算。"""
+    age = getattr(chart, "qiyun_age", 0) or 0
+    start = getattr(chart, "qiyun_start", None)
+    if age:
+        return int(age), start
     start_dt = _start_datetime(detail, chart)
     if start_dt is None:
         try:
@@ -2022,6 +2027,61 @@ def _build_changsheng_table(chart):
                 text = _xun_kong(gz)
             row.add_widget(_cell(text, 34, 10.5, TEXT))
         card.add_widget(row)
+    return card
+
+
+def _build_extra_card(chart):
+    """补充 lunar 口径的字段：胎元、胎息、命宫、身宫、纳音、旬空、五行。"""
+    lines = []
+    try:
+        lines.append(
+            "胎元 " + str(getattr(chart, "fetal", "-")) + "（" + str(getattr(chart, "tai_yuan_na_yin", "") or "-") + "）"
+            "　胎息 " + str(getattr(chart, "tai_xi", "") or "-") + "（" + str(getattr(chart, "tai_xi_na_yin", "") or "-") + "）"
+        )
+        lines.append(
+            "命宫 " + str(getattr(chart, "life_palace", "-")) + "（" + str(getattr(chart, "ming_gong_na_yin", "") or "-") + "）"
+            "　身宫 " + str(getattr(chart, "shen_gong", "") or "-") + "（" + str(getattr(chart, "shen_gong_na_yin", "") or "-") + "）"
+        )
+        nayin = "　".join(
+            p.name.replace("柱", "") + " " + str(getattr(p, "na_yin", "") or "-")
+            for p in (chart.year, chart.month, chart.day, chart.hour)
+        )
+        lines.append("纳音：" + nayin)
+        xunkong = "　".join(
+            p.name.replace("柱", "") + " " + str(getattr(p, "xun_kong", "") or "-")
+            for p in (chart.year, chart.month, chart.day, chart.hour)
+        )
+        lines.append("旬空：" + xunkong)
+        wuxing = "　".join(
+            element + str(chart.wuxing.get(element, 0))
+            for element in ("木", "火", "土", "金", "水")
+        )
+        lines.append("五行：" + wuxing)
+    except Exception:
+        pass
+
+    height = dp(26) + dp(22) * max(1, len(lines))
+    card = Card(
+        orientation="vertical",
+        padding=[dp(10), dp(6), dp(10), dp(6)],
+        spacing=dp(1),
+        size_hint_y=None,
+        height=height,
+        card_color=CARD,
+    )
+    card.add_widget(
+        make_label(
+            "命盘补充",
+            font_size=dp(10.5),
+            bold=True,
+            color=GREEN,
+            height=dp(22),
+        )
+    )
+    for text in lines:
+        card.add_widget(
+            make_label(text, font_size=dp(9.5), color=TEXT, height=dp(22))
+        )
     return card
 
 
@@ -2316,6 +2376,7 @@ def _render_detail_page(detail, chart):
     detail.body.add_widget(_build_ganzhi_table(chart))
     detail.body.add_widget(_build_liuyue_table(chart))
     detail.body.add_widget(_build_changsheng_table(chart))
+    detail.body.add_widget(_build_extra_card(chart))
     detail.body.add_widget(_build_dayun_table(detail, chart))
     detail.body.add_widget(_build_liunian_table(detail, chart))
     detail.body.add_widget(_build_start_card(detail, chart))
@@ -2372,6 +2433,11 @@ def install():
 
     try:
         install_glass_theme()
+    except Exception:
+        traceback.print_exc()
+
+    try:
+        ui_mod.build_chart = lunar_bazi.build_chart
     except Exception:
         traceback.print_exc()
 
