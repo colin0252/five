@@ -55,13 +55,336 @@ ACTIVATION_FILE = "activation.json"
 # 液态玻璃主题（白色底 + 半透明玻璃卡片 + 高光边 + 柔和投影）
 # ============================================================
 GLASS_BG = (1.0, 1.0, 1.0, 1.0)
-GLASS_FILL = (0.965, 0.977, 0.996, 0.80)
-GLASS_FILL_SOFT = (0.945, 0.960, 0.988, 0.85)
-GLASS_LINE = (0.855, 0.880, 0.930, 0.70)
+# 玻璃主体：浅冷白，半透明（低透明度才能透出下面背景的光斑）
+GLASS_FILL = (0.955, 0.975, 1.0, 0.52)
+GLASS_FILL_SOFT = (0.930, 0.958, 0.995, 0.60)
+GLASS_LINE = (0.780, 0.850, 0.960, 0.55)
 
 
+def _radius(value):
+    try:
+        value = float(value)
+    except Exception:
+        return 0.0
+    return max(0.0, value)
+
+
+# ============================================================
+# 背景层：纯白 + 冷色光斑（折射需要有东西可折射）
+# ============================================================
+def install_glass_background():
+    from kivy.core.window import Window
+    from kivy.graphics import Color, Ellipse
+
+    if getattr(ui_mod, "_glass_bg_installed", False):
+        return
+    ui_mod._glass_bg_installed = True
+    Window.clearcolor = GLASS_BG
+
+    # (相对x, 相对y, 相对宽, 相对高, RGB)
+    specs = (
+        (-0.30, 0.50, 1.20, 1.00, (0.58, 0.78, 1.00)),
+        (0.50, 0.64, 1.10, 0.95, (0.70, 0.68, 1.00)),
+        (0.00, -0.14, 1.35, 0.90, (0.56, 0.90, 0.98)),
+        (0.76, 0.16, 0.95, 0.90, (1.00, 0.78, 0.93)),
+        (0.20, 0.36, 0.80, 0.70, (0.72, 0.95, 0.90)),
+    )
+    blobs = []
+    for rx, ry, rw, rh, rgb in specs:
+        layers = []
+        # 三层同色椭圆，由外到内透明度递增，模拟羽化
+        for scale, alpha in ((1.12, 0.035), (0.96, 0.045), (0.80, 0.055)):
+            Window.canvas.before.add(Color(rgb[0], rgb[1], rgb[2], alpha))
+            ellipse = Ellipse()
+            Window.canvas.before.add(ellipse)
+            layers.append((scale, ellipse))
+        blobs.append((rx, ry, rw, rh, layers))
+
+    def sync(*_):
+        try:
+            width, height = Window.size
+            for rx, ry, rw, rh, layers in blobs:
+                cx = (rx + rw / 2.0) * width
+                cy = (ry + rh / 2.0) * height
+                for scale, ellipse in layers:
+                    w = rw * width * scale
+                    h = rh * height * scale
+                    ellipse.pos = (cx - w / 2.0, cy - h / 2.0)
+                    ellipse.size = (w, h)
+        except Exception:
+            pass
+
+    sync()
+    Window.bind(size=sync)
+
+
+# ============================================================
+# 弹窗：默认是深色图，换成白色圆角玻璃板
+# ============================================================
+def install_glass_popup():
+    from kivy.core.window import Window
+    from kivy.graphics import Color, RoundedRectangle
+    from kivy.metrics import dp as _dp
+    from kivy.uix.popup import Popup
+
+    if getattr(Popup, "_glass_patched", False):
+        return
+    original_init = Popup.__init__
+
+    def glass_init(self, **kwargs):
+        kwargs.setdefault("background_color", (0, 0, 0, 0))
+        kwargs.setdefault("separator_color", (0.86, 0.91, 0.97, 1))
+        original_init(self, **kwargs)
+        with self.canvas.before:
+            Color(1.0, 1.0, 1.0, 0.965)
+            rect = RoundedRectangle(radius=[_dp(22)])
+        self._glass_popup_rect = rect
+
+        def sync(*_):
+            try:
+                rect.pos = self.pos
+                rect.size = self.size
+            except Exception:
+                pass
+
+        self.bind(pos=sync, size=sync)
+        sync()
+
+    Popup.__init__ = glass_init
+    Popup._glass_patched = True
+
+
+# ============================================================
+# 玻璃卡片
+# ============================================================
+class LiquidCard(BoxLayout):
+    """液态玻璃卡片。
+
+    分层（由下到上）：
+      1. 三层柔和投影（悬浮感）
+      2. 外缘折射光晕（背景被弯折堆积的淡蓝）
+      3. 玻璃主体（低透明度浅冷白）
+      4. 顶部亮带（上薄下厚的体积感）
+      5. 底部冰蓝沉积
+      6. 厚度内缘（深蓝灰内圈，边缘更暗更厚）
+      7. 内侧白色高光（偏上）
+      8. 外缘 1px 亮边
+      9. 曲面高光（左上斜向长条 + 小亮点）
+     10. 少量气泡
+    """
+
+    def __init__(self, card_color=None, radius=16, **kwargs):
+        super().__init__(**kwargs)
+        base = GLASS_FILL if card_color is None else card_color
+        try:
+            self._base_color = tuple(float(v) for v in base)
+        except Exception:
+            self._base_color = GLASS_FILL
+        if len(self._base_color) < 4:
+            self._base_color = self._base_color + (1.0,)
+        self._glass_radius = _radius(dp(radius))
+        self._decor = not (self._base_color[3] <= 0.02)
+        # 小尺寸（圆形图标按钮等）不画重装饰，省性能也更干净
+        self._mini = False
+        size = kwargs.get("size")
+        if size:
+            try:
+                if max(float(size[0]), float(size[1])) <= dp(64):
+                    self._mini = True
+            except Exception:
+                pass
+        self._shadow = []
+        self._bubbles = []
+        if self._decor:
+            self._build_glass()
+        self.bind(pos=self._sync_glass, size=self._sync_glass)
+        self._sync_glass()
+
+    # --------------------------------------------------------
+    def _build_glass(self):
+        from kivy.graphics import Color, Ellipse, Line, RoundedRectangle
+
+        canvas = self.canvas.before
+        r = self._glass_radius
+
+        if self._mini:
+            # 小控件：只保留玻璃本体 + 亮边 + 一点高光
+            canvas.add(Color(*self._base_color))
+            self._body = RoundedRectangle(radius=[r])
+            canvas.add(self._body)
+            canvas.add(Color(1.0, 1.0, 1.0, 0.55))
+            self._inner_light = Line(width=dp(1.0), joint="round")
+            canvas.add(self._inner_light)
+            canvas.add(Color(1.0, 1.0, 1.0, 0.85))
+            self._border = Line(width=dp(1.0), joint="round")
+            canvas.add(self._border)
+            return
+
+        # 1) 投影
+        for pad, alpha in (
+            (dp(13), 0.018),
+            (dp(9), 0.026),
+            (dp(5), 0.034),
+            (dp(2), 0.040),
+        ):
+            canvas.add(Color(0.40, 0.50, 0.70, alpha))
+            rect = RoundedRectangle(radius=[r + pad])
+            canvas.add(rect)
+            self._shadow.append((pad, rect))
+
+        # 2) 外缘折射光晕
+        canvas.add(Color(0.58, 0.76, 1.0, 0.20))
+        self._halo = RoundedRectangle(radius=[r + dp(1.8)])
+        canvas.add(self._halo)
+
+        # 3) 主体
+        canvas.add(Color(*self._base_color))
+        self._body = RoundedRectangle(radius=[r])
+        canvas.add(self._body)
+
+        # 4) 顶部亮带
+        canvas.add(Color(1.0, 1.0, 1.0, 0.36))
+        self._top = RoundedRectangle(radius=[r, r, dp(2), dp(2)])
+        canvas.add(self._top)
+
+        # 5) 底部冰蓝沉积
+        canvas.add(Color(0.68, 0.83, 1.0, 0.14))
+        self._bottom = RoundedRectangle(radius=[dp(2), dp(2), r, r])
+        canvas.add(self._bottom)
+
+        # 6) 厚度内缘
+        canvas.add(Color(0.46, 0.62, 0.90, 0.26))
+        self._inner_edge = Line(width=dp(2.4), joint="round")
+        canvas.add(self._inner_edge)
+
+        # 7) 内侧白色高光
+        canvas.add(Color(1.0, 1.0, 1.0, 0.62))
+        self._inner_light = Line(width=dp(1.1), joint="round")
+        canvas.add(self._inner_light)
+
+        # 8) 外缘亮边
+        canvas.add(Color(1.0, 1.0, 1.0, 0.92))
+        self._border = Line(width=dp(1.1), joint="round")
+        canvas.add(self._border)
+
+        # 9) 曲面高光
+        canvas.add(Color(1.0, 1.0, 1.0, 0.40))
+        self._sheen_a = RoundedRectangle(radius=[dp(14), dp(14), dp(6), dp(6)])
+        canvas.add(self._sheen_a)
+        canvas.add(Color(1.0, 1.0, 1.0, 0.62))
+        self._sheen_b = RoundedRectangle(radius=[dp(8)])
+        canvas.add(self._sheen_b)
+
+        # 10) 气泡（克制：两个）
+        for bx, by, size, alpha in (
+            (0.84, 0.24, 5.2, 0.30),
+            (0.91, 0.58, 3.0, 0.22),
+        ):
+            canvas.add(Color(1.0, 1.0, 1.0, alpha))
+            bubble = Ellipse()
+            canvas.add(bubble)
+            canvas.add(Color(0.82, 0.91, 1.0, alpha * 0.75))
+            bubble_dot = Ellipse()
+            canvas.add(bubble_dot)
+            self._bubbles.append((bx, by, size, bubble, bubble_dot))
+
+    # --------------------------------------------------------
+    def _sync_glass(self, *_):
+        if not self._decor:
+            return
+        try:
+            from kivy.graphics import Line
+
+            x, y = self.x, self.y
+            w, h = self.width, self.height
+            if w <= 0 or h <= 0:
+                return
+            r = self._glass_radius
+
+            if getattr(self, "_mini", False):
+                self._body.pos = (x, y)
+                self._body.size = (w, h)
+                self._inner_light.rounded_rectangle = (
+                    x + dp(2.0),
+                    y + dp(2.0),
+                    max(0, w - dp(4.0)),
+                    max(0, h - dp(4.0)),
+                    _radius(r - dp(2.0)),
+                )
+                self._border.rounded_rectangle = (
+                    x + dp(0.6),
+                    y + dp(0.6),
+                    max(0, w - dp(1.2)),
+                    max(0, h - dp(1.2)),
+                    r,
+                )
+                return
+
+            for pad, rect in self._shadow:
+                rect.pos = (x - pad, y - pad)
+                rect.size = (w + pad * 2, h + pad * 2)
+
+            self._halo.pos = (x - dp(1.8), y - dp(1.8))
+            self._halo.size = (w + dp(3.6), h + dp(3.6))
+
+            self._body.pos = (x, y)
+            self._body.size = (w, h)
+
+            top_h = max(dp(6), h * 0.50)
+            self._top.pos = (x + dp(0.8), y + h - top_h - dp(0.8))
+            self._top.size = (max(0, w - dp(1.6)), top_h)
+
+            bottom_h = max(dp(4), h * 0.28)
+            self._bottom.pos = (x + dp(0.8), y + dp(0.8))
+            self._bottom.size = (max(0, w - dp(1.6)), bottom_h)
+
+            self._inner_edge.rounded_rectangle = (
+                x + dp(1.7),
+                y + dp(1.7),
+                max(0, w - dp(3.4)),
+                max(0, h - dp(3.4)),
+                _radius(r - dp(1.7)),
+            )
+            self._inner_light.rounded_rectangle = (
+                x + dp(2.9),
+                y + dp(2.9),
+                max(0, w - dp(5.8)),
+                max(0, h - dp(5.8)),
+                _radius(r - dp(2.9)),
+            )
+            self._border.rounded_rectangle = (
+                x + dp(0.6),
+                y + dp(0.6),
+                max(0, w - dp(1.2)),
+                max(0, h - dp(1.2)),
+                r,
+            )
+
+            sheen_w = max(dp(24), w * 0.46)
+            sheen_h = max(dp(8), h * 0.26)
+            self._sheen_a.pos = (x + dp(7), y + h - sheen_h - dp(6))
+            self._sheen_a.size = (sheen_w, sheen_h)
+            self._sheen_b.pos = (x + dp(9), y + h - sheen_h * 0.52 - dp(6))
+            self._sheen_b.size = (
+                max(dp(12), sheen_w * 0.42),
+                max(dp(2.5), sheen_h * 0.18),
+            )
+
+            for bx, by, size, bubble, dot in self._bubbles:
+                bw = dp(size)
+                bubble.pos = (x + w * bx, y + h * by)
+                bubble.size = (bw, bw)
+                dot.pos = (x + w * bx + bw * 0.22, y + h * by + bw * 0.48)
+                dot.size = (bw * 0.34, bw * 0.34)
+        except Exception:
+            pass
+
+
+# ============================================================
+# 安装
+# ============================================================
 def install_glass_theme():
-    """把全局配色换成白色底 + 液态玻璃卡片。必须在 WuxingApp.build 之前调用。"""
+    """白色底 + 液态玻璃。必须在 WuxingApp.build 之前调用。"""
     global CARD, CARD_SOFT, Card
 
     if getattr(ui_mod, "_glass_installed", False):
@@ -72,80 +395,8 @@ def install_glass_theme():
     ui_mod.CARD_SOFT = GLASS_FILL_SOFT
     ui_mod.LINE = GLASS_LINE
 
-    original_card = ui_mod.Card
-
-    class LiquidCard(original_card):
-        """半透明玻璃卡片：白底 + 顶部高光 + 1px 亮边 + 三层柔和投影。"""
-
-        def __init__(self, card_color=None, radius=16, **kwargs):
-            if card_color is None:
-                card_color = GLASS_FILL
-            super().__init__(card_color=card_color, radius=radius, **kwargs)
-            self._glass_radius = dp(radius)
-            self._shadow_rects = []
-            try:
-                if len(card_color) >= 4 and float(card_color[3]) <= 0.01:
-                    # 完全透明的卡片（例如大运未高亮格）不要投影和亮边
-                    self._glass_disabled = True
-                    return
-            except Exception:
-                pass
-            self._glass_disabled = False
-            group = InstructionGroup()
-            for pad, alpha in (
-                (dp(9), 0.026),
-                (dp(6), 0.032),
-                (dp(3), 0.042),
-            ):
-                group.add(Color(0.44, 0.50, 0.62, alpha))
-                rect = RoundedRectangle(
-                    radius=[self._glass_radius + pad]
-                )
-                group.add(rect)
-                self._shadow_rects.append((pad, rect))
-            # 投影放在最底层（插到卡片底色之前）
-            self.canvas.before.insert(0, group)
-
-            # 内侧淡蓝玻璃感
-            self.canvas.before.add(Color(0.86, 0.91, 1.0, 0.10))
-            self._inner = RoundedRectangle(radius=[self._glass_radius])
-            self.canvas.before.add(self._inner)
-
-            # 顶部高光
-            self.canvas.before.add(Color(1, 1, 1, 0.55))
-            self._sheen = RoundedRectangle(
-                radius=[self._glass_radius, self._glass_radius, 0, 0]
-            )
-            self.canvas.before.add(self._sheen)
-
-            # 1px 亮边
-            self.canvas.before.add(Color(1, 1, 1, 0.95))
-            self._border = Line(width=1.0)
-            self.canvas.before.add(self._border)
-
-            self.bind(pos=self._sync_glass, size=self._sync_glass)
-            self._sync_glass()
-
-        def _sync_glass(self, *_):
-            try:
-                if getattr(self, "_glass_disabled", False):
-                    return
-                r = self._glass_radius
-                for pad, rect in self._shadow_rects:
-                    rect.pos = (self.x - pad, self.y - pad)
-                    rect.size = (self.width + pad * 2, self.height + pad * 2)
-                self._inner.pos = (self.x + dp(0.5), self.y + dp(0.5))
-                self._inner.size = (
-                    max(0, self.width - dp(1)),
-                    max(0, self.height - dp(1)),
-                )
-                self._sheen.pos = (self.x + dp(1), self.y + self.height - dp(16))
-                self._sheen.size = (max(0, self.width - dp(2)), dp(15))
-                self._border.rounded_rectangle = (
-                    self.x, self.y, self.width, self.height, r
-                )
-            except Exception:
-                pass
+    install_glass_background()
+    install_glass_popup()
 
     ui_mod.Card = LiquidCard
     try:
