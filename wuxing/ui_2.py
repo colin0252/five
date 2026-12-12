@@ -47,7 +47,7 @@ from .ui import (
     make_input,
     make_label,
 )
-from .ui import HomeScreen, SettingsScreen, WuxingApp
+from .ui import HomeScreen, MoreScreen, SettingsScreen, WuxingApp
 
 ACTIVATION_FILE = "activation.json"
 
@@ -1720,6 +1720,9 @@ def _xiaoyun(chart, count=10):
 
 def _start_datetime(detail_screen, chart):
     """精确起运时间（按三日折一岁）。"""
+    native = getattr(chart, "qiyun_start", None)
+    if native is not None:
+        return native
     try:
         home = detail_screen.manager.get_screen("home")
         item = home.saved_charts.get(detail_screen._current_key, {}) or {}
@@ -2190,7 +2193,9 @@ def _build_liunian_table(detail, chart):
 
 
 def _build_start_card(detail, chart):
-    start_dt = _start_datetime(detail, chart)
+    start_dt = getattr(chart, "qiyun_start", None)
+    if start_dt is None:
+        start_dt = _start_datetime(detail, chart)
     if start_dt is None:
         text = "起运时间：—"
     else:
@@ -2415,8 +2420,233 @@ def install_detail_patch():
     DetailScreen._detail_patched = True
 
 # ============================================================
+# 八字反查公历（同 小双排盘 bazi2Solar.bazi2Date）
+# ============================================================
+class Bazi2SolarScreen(Screen):
+    """输入四柱八字，反查可能的出生公历日期。"""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        root = BoxLayout(
+            orientation="vertical",
+            padding=[dp(14), dp(8), dp(14), dp(10)],
+            spacing=dp(8),
+        )
+        top = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(44),
+            spacing=dp(10),
+        )
+        top.add_widget(
+            make_button(
+                "‹ 更多",
+                size_hint=(None, None),
+                size=(dp(74), dp(34)),
+                font_size=dp(12),
+                background_color=(0.420, 0.450, 0.410, 1),
+                on_release=self.go_back,
+            )
+        )
+        top.add_widget(
+            make_label(
+                "八字反查公历",
+                font_size=dp(20),
+                bold=True,
+                color=GREEN,
+                height=dp(40),
+            )
+        )
+        root.add_widget(top)
+
+        card = Card(
+            orientation="vertical",
+            padding=[dp(12), dp(8), dp(12), dp(8)],
+            spacing=dp(5),
+            size_hint_y=None,
+            height=dp(180),
+            card_color=CARD,
+        )
+        card.add_widget(
+            make_label(
+                "输入四柱（8 个字，如：丁卯甲辰辛卯丙申）",
+                font_size=dp(9.5),
+                color=MUTED,
+                height=dp(20),
+            )
+        )
+        self.bazi_input = make_input(
+            hint_text="丁卯甲辰辛卯丙申",
+            height=dp(46),
+            font_size=dp(15),
+        )
+        card.add_widget(self.bazi_input)
+        self.mode_button = make_button(
+            "晚子时：算当日（点一下切换）",
+            height=dp(36),
+            font_size=dp(11),
+            background_color=CARD_SOFT,
+            color=TEXT,
+            on_release=self.toggle_mode,
+        )
+        card.add_widget(self.mode_button)
+        self._same_day = True
+        self.status = make_label("", font_size=dp(9.5), color=ORANGE, height=dp(24))
+        card.add_widget(self.status)
+        card.add_widget(
+            make_button(
+                "查询",
+                height=dp(42),
+                font_size=dp(14),
+                on_release=self.search,
+            )
+        )
+        root.add_widget(card)
+
+        self.result_layout = GridLayout(cols=1, spacing=dp(4), size_hint_y=None)
+        self.result_layout.bind(
+            minimum_height=self.result_layout.setter("height")
+        )
+        scroll = ScrollView(do_scroll_x=False, bar_width=dp(2))
+        scroll.add_widget(self.result_layout)
+        root.add_widget(scroll)
+        self.add_widget(root)
+
+    def go_back(self, *_):
+        self.manager.current = "more"
+
+    def toggle_mode(self, *_):
+        self._same_day = not self._same_day
+        self.mode_button.text = (
+            "晚子时：算当日（点一下切换）"
+            if self._same_day
+            else "晚子时：算次日（点一下切换）"
+        )
+
+    def search(self, *_):
+        text = "".join(str(self.bazi_input.text or "").split())
+        self.result_layout.clear_widgets()
+        if len(text) != 8:
+            self.status.text = "请填写 8 个字（年干年支 月干月支 日干日支 时干时支）"
+            return
+        self.status.text = "查询中……"
+
+        def work():
+            try:
+                items = lunar_bazi.bazi2solar(text, same_day=self._same_day)
+                error = None
+            except Exception as exc:
+                items = []
+                error = str(exc)
+            Clock.schedule_once(
+                lambda _dt: self._render(text, items, error), 0
+            )
+
+        Thread(target=work, daemon=True).start()
+
+    def _render(self, text, items, error):
+        self.result_layout.clear_widgets()
+        if error:
+            self.status.text = "查询失败：" + error
+            return
+        if not items:
+            self.status.text = "没有找到匹配的日期（或超出 1911-2100）"
+            return
+        self.status.text = "共 " + str(len(items)) + " 个结果"
+        for value in items:
+            row = Card(
+                orientation="horizontal",
+                padding=[dp(10), dp(4), dp(10), dp(4)],
+                spacing=dp(8),
+                size_hint_y=None,
+                height=dp(44),
+                card_color=CARD,
+            )
+            row.add_widget(
+                make_label(value, font_size=dp(12.5), color=TEXT, height=dp(30))
+            )
+            row.add_widget(
+                make_button(
+                    "复制",
+                    size_hint=(None, None),
+                    size=(dp(54), dp(30)),
+                    font_size=dp(11),
+                    background_color=(0.30, 0.52, 0.72, 1),
+                    on_release=lambda _btn, v=value: self.copy_value(v),
+                )
+            )
+            self.result_layout.add_widget(row)
+
+    def copy_value(self, value):
+        if copy_text(value):
+            self.status.text = "已复制：" + value
+        else:
+            self.status.text = "复制失败"
+
+
+# ============================================================
 # 安装补丁
 # ============================================================
+def _add_more_entry(screen, char, title, color, action):
+    """在「更多」页末尾追加一行入口。"""
+    try:
+        root = None
+        for child in screen.children:
+            if isinstance(child, BoxLayout):
+                root = child
+                break
+        if root is None:
+            return
+        scroll = None
+        for child in root.children:
+            if isinstance(child, ScrollView):
+                scroll = child
+                break
+        if scroll is None:
+            return
+        content = None
+        for child in scroll.children:
+            if isinstance(child, BoxLayout):
+                content = child
+                break
+        if content is None:
+            return
+        row = Card(
+            orientation="horizontal",
+            padding=[dp(10), dp(6), dp(10), dp(6)],
+            spacing=dp(10),
+            size_hint_y=None,
+            height=dp(54),
+            card_color=CARD,
+        )
+        row.add_widget(
+            make_circle_button(
+                char,
+                diameter=30,
+                bg=(0.940, 0.930, 0.900, 1),
+                fg=color,
+                on_release=lambda a=action: setattr(screen.manager, "current", a),
+            )
+        )
+        row.add_widget(
+            make_label(title, font_size=dp(14), color=TEXT, height=dp(30))
+        )
+        row.add_widget(
+            make_button(
+                "›",
+                size_hint=(None, None),
+                size=(dp(30), dp(30)),
+                font_size=dp(16),
+                background_color=(0.900, 0.890, 0.860, 1),
+                color=MUTED,
+                on_release=lambda _btn, a=action: setattr(screen.manager, "current", a),
+            )
+        )
+        content.add_widget(row)
+    except Exception:
+        traceback.print_exc()
+
+
 def _find_manager(root):
     for child in root.children:
         if child.__class__.__name__ == "ScreenManager":
@@ -2454,6 +2684,8 @@ def install():
                     manager.add_widget(InviteScreen(name="invite"))
                 if "activate" not in manager.screen_names:
                     manager.add_widget(ActivationScreen(name="activate"))
+                if "bazi2solar" not in manager.screen_names:
+                    manager.add_widget(Bazi2SolarScreen(name="bazi2solar"))
                 activated = False
                 try:
                     activated = is_activated(self.user_data_dir)
@@ -2477,7 +2709,7 @@ def install():
 
     def home_open_settings(self, *_):
         try:
-            original_home_open_settings(self, *_)
+            original_home_open_settings(self, *_
         except Exception:
             traceback.print_exc()
         try:
@@ -2486,8 +2718,15 @@ def install():
         except Exception:
             traceback.print_exc()
 
+    original_more_init = MoreScreen.__init__
+
+    def more_init(self, **kwargs):
+        original_more_init(self, **kwargs)
+        _add_more_entry(self, "查", "八字反查", (0.55, 0.35, 0.72, 1), "bazi2solar")
+
     WuxingApp.build = build_with_invite
     SettingsScreen.on_pre_enter = settings_pre_enter
     HomeScreen.open_settings = home_open_settings
+    MoreScreen.__init__ = more_init
     WuxingApp._account_patched = True
     install_detail_patch()
