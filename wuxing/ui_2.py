@@ -28,6 +28,7 @@ from kivy.uix.screenmanager import Screen
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.widget import Widget
 
+from . import add_page
 from . import api_client
 from . import home_page
 from . import lunar_bazi
@@ -2674,6 +2675,11 @@ def install():
 
     try:
         home_page.install()
+    except Exception:
+        traceback.print_exc()
+
+    try:
+        add_page.install()
     except Exception:
         traceback.print_exc()
 
