@@ -29,6 +29,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.widget import Widget
 
 from . import api_client
+from . import home_page
 from . import lunar_bazi
 from . import ui as ui_mod
 from .ui import (
@@ -2668,6 +2669,11 @@ def install():
 
     try:
         ui_mod.build_chart = lunar_bazi.build_chart
+    except Exception:
+        traceback.print_exc()
+
+    try:
+        home_page.install()
     except Exception:
         traceback.print_exc()
 
