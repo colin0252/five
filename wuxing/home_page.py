@@ -1,141 +1,416 @@
 # wuxing/home_page.py
-"""首页改版补丁：青绿顶栏 + 即时局 + 四宫格 + 极简时间局列表。
+"""首页（星空版）：深蓝紫渐变星空 + 发光玻璃 + 八卦背景。
 
-不改 ui.py，只在运行时替换 HomeScreen 的界面与三个渲染方法。
+不改 ui.py，运行时替换 HomeScreen 的界面与三个渲染方法。
 由 ui_2.install() 调用 install()。
 """
 
+import math
+import random
 import traceback
 
+from kivy.graphics import Color, Ellipse, Line, Rectangle, RoundedRectangle, Triangle
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.scrollview import ScrollView
+from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 
 from .ui import (
-    CARD,
-    Card,
     HomeScreen,
-    elem_color,
+    font_args,
     format_birth_date,
-    make_circle_button,
-    make_input,
     make_label,
     solar_to_lunar,
 )
 
-TEAL = (0.345, 0.722, 0.682, 1)
-TEAL_SOFT = (1, 1, 1, 0.22)
-PAPER = (1.0, 1.0, 1.0, 1.0)
-HAIRLINE = (0.900, 0.910, 0.905, 1)
-DATE_GRAY = (0.760, 0.770, 0.765, 1)
-TEXT_DARK = (0.150, 0.160, 0.160, 1)
-LABEL_GRAY = (0.620, 0.640, 0.630, 1)
+# ---------------- 配色 ----------------
+NIGHT_TOP = (0.075, 0.080, 0.180, 1)
+NIGHT_MID = (0.125, 0.115, 0.270, 1)
+NIGHT_BOT = (0.180, 0.140, 0.330, 1)
+GLASS_FILL = (0.42, 0.45, 0.72, 0.28)
+GLASS_LINE = (0.78, 0.84, 1.00, 0.38)
+GLASS_FILL_SOFT = (1.0, 1.0, 1.0, 0.10)
+PANEL_DARK = (0.10, 0.10, 0.22, 1)
+WHITE = (1, 1, 1, 1)
+TXT_SUB = (0.78, 0.81, 0.92, 1)
+TXT_DIM = (0.66, 0.70, 0.84, 1)
+
+ELEM_GLOW = {
+    "木": (0.48, 0.95, 0.64, 1),
+    "火": (1.00, 0.44, 0.38, 1),
+    "土": (1.00, 0.78, 0.40, 1),
+    "金": (1.00, 0.87, 0.52, 1),
+    "水": (0.45, 0.72, 1.00, 1),
+}
+ELEMENT_MAP = {
+    "甲": "木", "乙": "木", "丙": "火", "丁": "火",
+    "戊": "土", "己": "土", "庚": "金", "辛": "金",
+    "壬": "水", "癸": "水", "子": "水", "丑": "土",
+    "寅": "木", "卯": "木", "辰": "土", "巳": "火",
+    "午": "火", "未": "土", "申": "金", "酉": "金",
+    "戌": "土", "亥": "水",
+}
 
 
-def _header(home):
-    bar = Card(
-        orientation="horizontal",
-        padding=[dp(12), dp(9), dp(12), dp(9)],
-        spacing=dp(9),
-        size_hint_y=None,
-        height=dp(56),
-        card_color=TEAL,
-        radius=0,
+def _glow_color(char):
+    return ELEM_GLOW.get(ELEMENT_MAP.get(str(char), ""), (0.92, 0.95, 1.0, 1))
+
+
+def _text(text, size, color=WHITE, bold=False, height=None, halign="left"):
+    return make_label(
+        text,
+        font_size=dp(size),
+        color=color,
+        bold=bold,
+        halign=halign,
+        height=dp(height if height is not None else size + 12),
     )
-    bar.add_widget(
-        make_circle_button(
+
+
+# ============================================================
+# 星空背景
+# ============================================================
+class StarryBackground(Widget):
+    """深蓝紫渐变 + 星点 + 星云光晕 + 底部八卦图。"""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.bind(pos=self.rebuild, size=self.rebuild)
+        self._seed = random.Random(20261213)
+
+    def rebuild(self, *_):
+        self.canvas.before.clear()
+        x, y = self.x, self.y
+        w, h = self.width, self.height
+        if w <= 1 or h <= 1:
+            return
+        # 向上、向下各延伸 200dp，盖住状态栏与底部安全区
+        top = 200
+        bottom = 200
+        x0, y0 = x, y - bottom
+        ww, hh = w, h + top + bottom
+
+        with self.canvas.before:
+            # 1) 渐变：分 48 条水平色带
+            steps = 48
+            for i in range(steps):
+                t = i / float(steps - 1)
+                if t < 0.55:
+                    k = t / 0.55
+                    c = [
+                        NIGHT_TOP[j] + (NIGHT_MID[j] - NIGHT_TOP[j]) * k
+                        for j in range(3)
+                    ]
+                else:
+                    k = (t - 0.55) / 0.45
+                    c = [
+                        NIGHT_MID[j] + (NIGHT_BOT[j] - NIGHT_MID[j]) * k
+                        for j in range(3)
+                    ]
+                Color(c[0], c[1], c[2], 1)
+                band_h = hh / steps
+                Rectangle(pos=(x0, y0 + i * band_h), size=(ww, band_h + 1))
+
+            # 2) 星云光晕（多层椭圆，低透明度）
+            for cx, cy, rw, rh, rgb, alpha in (
+                (0.18, 0.88, 0.90, 0.55, (0.32, 0.40, 0.85), 0.10),
+                (0.82, 0.72, 0.85, 0.50, (0.62, 0.32, 0.85), 0.10),
+                (0.62, 0.30, 1.10, 0.60, (0.72, 0.42, 0.88), 0.09),
+                (0.30, 0.18, 0.90, 0.45, (0.35, 0.55, 0.90), 0.08),
+            ):
+                for scale, a in ((1.0, alpha * 0.7), (0.72, alpha), (0.46, alpha * 0.9)):
+                    Color(rgb[0], rgb[1], rgb[2], a)
+                    Ellipse(
+                        pos=(
+                            x0 + ww * (cx - rw * scale / 2),
+                            y0 + hh * (cy - rh * scale / 2),
+                        ),
+                        size=(ww * rw * scale, hh * rh * scale),
+                    )
+
+            # 3) 星点
+            for _ in range(150):
+                sx = x0 + self._seed.random() * ww
+                sy = y0 + self._seed.random() * hh
+                size = dp(1.0 + self._seed.random() * 2.2)
+                alpha = 0.18 + self._seed.random() * 0.72
+                Color(1, 1, 1, alpha)
+                Ellipse(pos=(sx, sy), size=(size, size))
+
+            # 4) 底部八卦
+            self._draw_bagua(x0 + ww * 0.5, y0 + hh * 0.185, min(ww, hh) * 0.34)
+
+    def _draw_bagua(self, cx, cy, radius):
+        # 外圈
+        for k, alpha in ((1.00, 0.16), (0.86, 0.12), (0.52, 0.10)):
+            Color(0.72, 0.76, 1.0, alpha)
+            Line(circle=(cx, cy, radius * k), width=dp(1.2))
+        # 24 道放射短线
+        for i in range(24):
+            angle = math.radians(i * 15)
+            r1 = radius * 0.74
+            r2 = radius * 0.90 if i % 3 else radius * 0.98
+            Color(0.80, 0.84, 1.0, 0.20)
+            Line(
+                points=[
+                    cx + math.cos(angle) * r1,
+                    cy + math.sin(angle) * r1,
+                    cx + math.cos(angle) * r2,
+                    cy + math.sin(angle) * r2,
+                ],
+                width=dp(2.0),
+            )
+        # 太极（两个半圆 + 两个点）
+        r = radius * 0.46
+        Color(0.92, 0.94, 1.0, 0.16)
+        Ellipse(pos=(cx - r, cy - r), size=(2 * r, 2 * r))
+        Color(0.62, 0.66, 0.92, 0.20)
+        Ellipse(pos=(cx - r * 0.52, cy), size=(r * 1.04, r * 1.04))
+        Ellipse(pos=(cx - r * 0.52, cy - r), size=(r * 1.04, r * 1.04))
+        Color(0.95, 0.96, 1.0, 0.55)
+        Ellipse(
+            pos=(cx - r * 0.20, cy + r * 0.34),
+            size=(r * 0.30, r * 0.30),
+        )
+        Color(0.20, 0.22, 0.45, 0.75)
+        Ellipse(
+            pos=(cx - r * 0.10, cy - r * 0.62),
+            size=(r * 0.30, r * 0.30),
+        )
+
+
+# ============================================================
+# 通用玻璃面板
+# ============================================================
+class Panel(BoxLayout):
+    def __init__(
+        self,
+        fill=GLASS_FILL,
+        border=GLASS_LINE,
+        radius=12,
+        glow=None,
+        **kwargs
+    ):
+        super().__init__(**kwargs)
+        self._radius = dp(radius)
+        with self.canvas.before:
+            if glow is not None:
+                Color(*glow)
+                self._g1 = RoundedRectangle(radius=[self._radius + dp(5)])
+                self._g2 = RoundedRectangle(radius=[self._radius + dp(2)])
+            Color(*fill)
+            self._bg = RoundedRectangle(radius=[self._radius])
+            if border is not None:
+                Color(*border)
+                self._ln = Line(width=dp(1))
+        self.bind(pos=self._sync, size=self._sync)
+        self._sync()
+
+    def _sync(self, *_):
+        try:
+            self._bg.pos = self.pos
+            self._bg.size = self.size
+            if hasattr(self, "_ln"):
+                self._ln.rounded_rectangle = (
+                    self.x + dp(0.5),
+                    self.y + dp(0.5),
+                    max(0, self.width - dp(1)),
+                    max(0, self.height - dp(1)),
+                    self._radius,
+                )
+            if hasattr(self, "_g2"):
+                self._g2.pos = (self.x - dp(2), self.y - dp(2))
+                self._g2.size = (self.width + dp(4), self.height + dp(4))
+            if hasattr(self, "_g1"):
+                self._g1.pos = (self.x - dp(5), self.y - dp(5))
+                self._g1.size = (self.width + dp(10), self.height + dp(10))
+        except Exception:
+            pass
+
+
+class CircleButton(BoxLayout):
+    """发光圆形按钮。"""
+
+    def __init__(
+        self,
+        text,
+        diameter=44,
+        fill=(0.35, 0.55, 0.95, 1),
+        ring=(0.70, 0.85, 1.0, 0.75),
+        font_size=None,
+        on_release=None,
+        **kwargs
+    ):
+        super().__init__(
+            size_hint=(None, None),
+            size=(dp(diameter), dp(diameter)),
+            **kwargs
+        )
+        self._d = dp(diameter)
+        self._fill = fill
+        self._ring = ring
+        with self.canvas.before:
+            Color(ring[0], ring[1], ring[2], 0.14)
+            self._halo = Ellipse()
+            Color(ring[0], ring[1], ring[2], 0.35)
+            self._halo2 = Ellipse()
+            Color(*fill)
+            self._bg = Ellipse()
+            Color(*ring)
+            self._ln = Line(width=dp(1.6))
+        self.add_widget(
+            _text(
+                text,
+                font_size if font_size else diameter * 0.40,
+                WHITE,
+                True,
+                diameter - 8,
+                "center",
+            )
+        )
+        self.bind(pos=self._sync, size=self._sync)
+        self._sync()
+        self._on_release = on_release
+
+    def _sync(self, *_):
+        try:
+            d = self._d
+            cx, cy = self.center
+            self._halo.pos = (cx - d * 0.66, cy - d * 0.66)
+            self._halo.size = (d * 1.32, d * 1.32)
+            self._halo2.pos = (cx - d * 0.56, cy - d * 0.56)
+            self._halo2.size = (d * 1.12, d * 1.12)
+            self._bg.pos = (self.x, self.y)
+            self._bg.size = (d, d)
+            self._ln.circle = (cx, cy, d / 2.0 - dp(0.8))
+        except Exception:
+            pass
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos):
+            if self._on_release is not None:
+                try:
+                    self._on_release()
+                except Exception:
+                    traceback.print_exc()
+                return True
+        return super().on_touch_down(touch)
+
+
+class TapRow(BoxLayout):
+    def __init__(self, on_tap=None, **kwargs):
+        super().__init__(**kwargs)
+        self._on_tap = on_tap
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos):
+            if self._on_tap is not None:
+                try:
+                    self._on_tap()
+                except Exception:
+                    traceback.print_exc()
+                return True
+        return super().on_touch_down(touch)
+
+
+# ============================================================
+# 各区块
+# ============================================================
+def _header(home):
+    wrap = BoxLayout(
+        orientation="vertical",
+        size_hint_y=None,
+        height=dp(62),
+        padding=[dp(10), dp(8), dp(10), dp(2)],
+    )
+    panel = Panel(
+        orientation="horizontal",
+        padding=[dp(8), dp(7), dp(8), dp(7)],
+        spacing=dp(8),
+        fill=(0.30, 0.34, 0.62, 0.35),
+        border=(0.72, 0.80, 1.0, 0.35),
+        radius=10,
+    )
+    panel.add_widget(
+        CircleButton(
             "我",
-            diameter=34,
-            bg=(1, 1, 1, 0.16),
-            fg=(1, 1, 1, 1),
+            diameter=38,
+            fill=(0.55, 0.62, 0.92, 0.25),
+            ring=(0.88, 0.92, 1.0, 0.85),
+            font_size=14,
             on_release=home.open_settings,
         )
     )
-    search = make_input(
+    search = TextInput(
         hint_text="搜索名字、标签",
-        height=dp(34),
-        font_size=dp(12.5),
-        padding=[dp(12), dp(9), dp(12), dp(9)],
-        background_color=TEAL_SOFT,
-        foreground_color=(1, 1, 1, 1),
-        cursor_color=(1, 1, 1, 1),
+        font_size=dp(13),
+        multiline=False,
         halign="center",
+        background_normal="",
+        background_active="",
+        background_color=(0.42, 0.46, 0.72, 0.22),
+        foreground_color=WHITE,
+        cursor_color=WHITE,
+        hint_text_color=(0.80, 0.84, 0.95, 1),
+        padding=[dp(10), dp(9), dp(10), dp(9)],
+        **font_args()
     )
-    try:
-        search.hint_text_color = (1, 1, 1, 0.85)
-    except Exception:
-        pass
     search.bind(text=home.on_search_text)
     home.search_input = search
-    bar.add_widget(search)
-    bar.add_widget(
-        make_circle_button(
+    panel.add_widget(search)
+    panel.add_widget(
+        CircleButton(
             "…",
-            diameter=34,
-            bg=(1, 1, 1, 0.16),
-            fg=(1, 1, 1, 1),
-            on_release=lambda *_: setattr(home.manager, "current", "more"),
+            diameter=38,
+            fill=(0.55, 0.62, 0.92, 0.25),
+            ring=(0.88, 0.92, 1.0, 0.85),
+            font_size=16,
+            on_release=lambda: setattr(home.manager, "current", "more"),
         )
     )
-    return bar
+    wrap.add_widget(panel)
+    return wrap
 
 
 def _now_panel(home):
-    panel = BoxLayout(
+    wrap = BoxLayout(
         orientation="horizontal",
         size_hint_y=None,
-        height=dp(122),
-        spacing=dp(6),
-        padding=[dp(12), dp(10), dp(12), dp(6)],
+        height=dp(146),
+        padding=[dp(14), dp(6), dp(10), dp(2)],
+        spacing=dp(4),
     )
-    tag = Card(
+    tag = Panel(
         orientation="vertical",
         size_hint=(None, None),
-        size=(dp(64), dp(104)),
-        padding=[dp(2), dp(6), dp(2), dp(6)],
-        card_color=PAPER,
-        radius=6,
+        size=(dp(78), dp(128)),
+        padding=[dp(4), dp(10), dp(4), dp(10)],
+        fill=(0.965, 0.972, 0.985, 1),
+        border=(1, 1, 1, 0.85),
+        radius=8,
+        glow=(0.85, 0.90, 1.0, 0.25),
     )
     tag.add_widget(
-        make_label(
-            "即\n时\n局",
-            font_size=dp(17),
-            color=TEXT_DARK,
-            halign="center",
-            valign="middle",
-            height=dp(90),
-        )
+        _text("即\n时\n局", 20, (0.15, 0.16, 0.20, 1), False, 108, "center")
     )
-    panel.add_widget(tag)
+    wrap.add_widget(tag)
 
-    grid = GridLayout(cols=4, spacing=dp(0), size_hint_y=None, height=dp(104))
+    grid = GridLayout(cols=4, spacing=dp(0), size_hint_y=None, height=dp(128))
     home.pillar_cells = []
     for name in ("年", "月", "日", "时"):
         col = BoxLayout(orientation="vertical", spacing=dp(0))
-        col.add_widget(
-            make_label(
-                name,
-                font_size=dp(12),
-                color=LABEL_GRAY,
-                halign="center",
-                height=dp(22),
-            )
-        )
-        gan_label = make_label(
-            "—", font_size=dp(27), bold=True, halign="center", height=dp(41)
-        )
-        zhi_label = make_label(
-            "—", font_size=dp(27), bold=True, halign="center", height=dp(41)
-        )
-        col.add_widget(gan_label)
-        col.add_widget(zhi_label)
+        col.add_widget(_text(name, 13, TXT_DIM, False, 24, "center"))
+        gan = _text("—", 30, WHITE, True, 46, "center")
+        zhi = _text("—", 30, WHITE, True, 46, "center")
+        col.add_widget(gan)
+        col.add_widget(zhi)
         grid.add_widget(col)
-        home.pillar_cells.append((gan_label, zhi_label))
-    panel.add_widget(grid)
-    return panel
+        home.pillar_cells.append((gan, zhi))
+    wrap.add_widget(grid)
+    return wrap
 
 
 def _date_row(home):
@@ -143,18 +418,10 @@ def _date_row(home):
         orientation="horizontal",
         size_hint_y=None,
         height=dp(26),
-        padding=[dp(16), dp(0), dp(16), dp(0)],
+        padding=[dp(16), dp(0), dp(16), dp(2)],
     )
-    home.lunar_label = make_label(
-        "农历：--", font_size=dp(10.5), color=DATE_GRAY, height=dp(22)
-    )
-    home.greg_label = make_label(
-        "公历：--",
-        font_size=dp(10.5),
-        color=DATE_GRAY,
-        halign="right",
-        height=dp(22),
-    )
+    home.lunar_label = _text("农历：--", 10.5, TXT_DIM, False, 22)
+    home.greg_label = _text("公历：--", 10.5, TXT_DIM, False, 22, "right")
     row.add_widget(home.lunar_label)
     row.add_widget(home.greg_label)
     return row
@@ -164,93 +431,104 @@ def _icon_row(home):
     row = BoxLayout(
         orientation="horizontal",
         size_hint_y=None,
-        height=dp(92),
-        padding=[dp(8), dp(10), dp(8), dp(8)],
+        height=dp(104),
+        padding=[dp(6), dp(10), dp(6), dp(6)],
     )
     items = (
-        ("奇", "奇门遁甲", (0.36, 0.55, 0.85, 1), "qimen"),
-        ("罗", "罗盘", (0.88, 0.29, 0.23, 1), "compass"),
-        ("签", "标签管理", (0.91, 0.72, 0.29, 1), "tags"),
-        ("日", "日记", (0.36, 0.55, 0.85, 1), "diary"),
+        ("奇", "奇门遁甲", (0.32, 0.52, 0.98, 1), (0.55, 0.72, 1.0, 0.85), "qimen"),
+        ("罗", "罗盘", (0.94, 0.26, 0.26, 1), (1.0, 0.55, 0.55, 0.85), "compass"),
+        ("签", "标签管理", (0.98, 0.78, 0.26, 1), (1.0, 0.90, 0.55, 0.85), "tags"),
+        ("日", "日记", (0.30, 0.58, 0.98, 1), (0.55, 0.75, 1.0, 0.85), "diary"),
     )
-    for glyph, title, color, action in items:
+    for glyph, title, fill, ring, action in items:
         col = BoxLayout(orientation="vertical", spacing=dp(2))
         holder = BoxLayout(
-            orientation="horizontal", size_hint_y=None, height=dp(48)
+            orientation="horizontal", size_hint_y=None, height=dp(62)
         )
         holder.add_widget(Widget())
         holder.add_widget(
-            make_circle_button(
+            CircleButton(
                 glyph,
-                diameter=44,
-                bg=color,
-                fg=(1, 1, 1, 1),
+                diameter=54,
+                fill=fill,
+                ring=ring,
+                font_size=21,
                 on_release=lambda t=title, a=action: home.on_icon_action(t, a),
             )
         )
         holder.add_widget(Widget())
         col.add_widget(holder)
-        col.add_widget(
-            make_label(
-                title,
-                font_size=dp(9.5),
-                color=(0.42, 0.44, 0.43, 1),
-                halign="center",
-                height=dp(18),
-            )
-        )
+        col.add_widget(_text(title, 9.5, (0.86, 0.88, 0.96, 1), False, 18, "center"))
         row.add_widget(col)
     return row
 
 
-def _avatar(item):
-    female = item.get("gender", "男") == "女"
+def _avatar(gender):
+    female = gender == "女"
     holder = BoxLayout(
         orientation="vertical",
         size_hint=(None, None),
-        size=(dp(46), dp(52)),
-        spacing=dp(0),
-        padding=[dp(2), dp(2), dp(2), dp(0)],
+        size=(dp(46), dp(46)),
     )
-    circle = Card(
-        orientation="vertical",
-        size_hint=(None, None),
-        size=(dp(42), dp(42)),
-        padding=[dp(1), dp(2), dp(1), dp(2)],
-        card_color=(0.972, 0.855, 0.820, 1)
-        if female
-        else (0.780, 0.898, 0.918, 1),
-        radius=21,
-    )
+    circle = BoxLayout(orientation="vertical")
+    with circle.canvas.before:
+        Color(0.55, 0.82, 0.95, 0.20)
+        circle._halo = Ellipse()
+        Color(0.60, 0.85, 0.98, 0.26)
+        circle._bg = Ellipse()
+        Color(0.78, 0.95, 1.0, 0.55)
+        circle._ln = Line(width=dp(1.2))
     circle.add_widget(
-        make_label(
-            "女" if female else "男",
-            font_size=dp(15),
-            bold=True,
-            color=(0.78, 0.42, 0.36, 1) if female else (0.24, 0.52, 0.62, 1),
-            halign="center",
-            height=dp(36),
-        )
+        _text("女" if female else "男", 14, (0.86, 0.96, 1.0, 1), False, 40, "center")
     )
+
+    def _sync(w=circle):
+        cx, cy = w.center
+        d = min(w.width, w.height)
+        w._halo.pos = (cx - d * 0.62, cy - d * 0.62)
+        w._halo.size = (d * 1.24, d * 1.24)
+        w._bg.pos = (w.x, w.y)
+        w._bg.size = (d, d)
+        w._ln.circle = (cx, cy, d / 2.0 - dp(0.6))
+
+    circle.bind(pos=_sync, size=_sync)
     holder.add_widget(circle)
-    holder.add_widget(
-        make_label(
-            "★" if item.get("starred") else "",
-            font_size=dp(10),
-            color=(0.95, 0.74, 0.24, 1),
-            halign="left",
-            height=dp(10),
-        )
-    )
+    try:
+        _sync(circle)
+    except Exception:
+        pass
     return holder
 
 
-def _hairline():
-    line = Widget(size_hint_y=None, height=dp(1))
-    from kivy.graphics import Color, Rectangle
+def _list_row(item):
+    row = BoxLayout(
+        orientation="horizontal",
+        size_hint_y=None,
+        height=dp(68),
+        padding=[dp(14), dp(10), dp(16), dp(10)],
+        spacing=dp(12),
+    )
+    row.add_widget(_avatar(item.get("gender", "男")))
+    row.add_widget(
+        _text(str(item.get("name", "未命名时间局")), 17, WHITE, False, 34)
+    )
+    row.add_widget(
+        _text(
+            format_birth_date(str(item.get("time", ""))),
+            16,
+            (0.84, 0.87, 0.95, 1),
+            False,
+            34,
+            "right",
+        )
+    )
+    return row
 
+
+def _divider():
+    line = Widget(size_hint_y=None, height=dp(1))
     with line.canvas.before:
-        Color(*HAIRLINE)
+        Color(0.75, 0.80, 1.0, 0.22)
         rect = Rectangle(pos=line.pos, size=line.size)
     line.bind(
         pos=lambda w, v: setattr(rect, "pos", v),
@@ -259,32 +537,9 @@ def _hairline():
     return line
 
 
-def _row(item):
-    name = str(item.get("name", "未命名时间局"))
-    time_text = str(item.get("time", ""))
-    row = BoxLayout(
-        orientation="horizontal",
-        size_hint_y=None,
-        height=dp(68),
-        padding=[dp(16), dp(6), dp(16), dp(6)],
-        spacing=dp(10),
-    )
-    row.add_widget(_avatar(item))
-    row.add_widget(
-        make_label(name, font_size=dp(17), color=TEXT_DARK, height=dp(30))
-    )
-    row.add_widget(
-        make_label(
-            format_birth_date(time_text),
-            font_size=dp(16),
-            color=DATE_GRAY,
-            halign="right",
-            height=dp(30),
-        )
-    )
-    return row
-
-
+# ============================================================
+# 安装
+# ============================================================
 def install():
     if getattr(HomeScreen, "_home_page_patched", False):
         return
@@ -301,31 +556,62 @@ def install():
         self.count_label = make_label("", font_size=dp(1), height=dp(0))
 
         root = FloatLayout()
+        root.add_widget(StarryBackground(size_hint=(1, 1)))
+
         content = BoxLayout(orientation="vertical", spacing=dp(0))
         content.add_widget(_header(self))
         content.add_widget(_now_panel(self))
         content.add_widget(_date_row(self))
-        content.add_widget(_hairline())
         content.add_widget(_icon_row(self))
-        content.add_widget(_hairline())
 
+        # 列表外层玻璃面板
+        list_wrap = BoxLayout(
+            orientation="vertical",
+            padding=[dp(12), dp(2), dp(12), dp(4)],
+            size_hint_y=None,
+        )
+        self.list_panel = Panel(
+            orientation="vertical",
+            padding=[dp(0), dp(2), dp(0), dp(2)],
+            size_hint_y=None,
+            height=dp(60),
+            fill=(1, 1, 1, 0.10),
+            border=(0.82, 0.88, 1.0, 0.30),
+            radius=12,
+        )
         self.list_layout = GridLayout(cols=1, spacing=dp(0), size_hint_y=None)
         self.list_layout.bind(
             minimum_height=self.list_layout.setter("height")
         )
-        scroll = ScrollView(do_scroll_x=False, bar_width=dp(0))
-        scroll.add_widget(self.list_layout)
-        content.add_widget(scroll)
-        root.add_widget(content)
+        self.list_layout.bind(
+            minimum_height=lambda w, v: setattr(
+                self.list_panel, "height", v + dp(4)
+            )
+        )
+        self.list_panel.add_widget(self.list_layout)
+        list_wrap.add_widget(self.list_panel)
+        list_wrap.bind(
+            minimum_height=list_wrap.setter("height")
+        )
+        content.add_widget(list_wrap)
 
-        fab = make_circle_button(
+        scroll = ScrollView(do_scroll_x=False, bar_width=dp(0))
+        holder = BoxLayout(orientation="vertical", size_hint_y=None)
+        holder.bind(minimum_height=holder.setter("height"))
+        holder.add_widget(content)
+        holder.add_widget(Widget(size_hint_y=None, height=dp(4)))
+        scroll.add_widget(holder)
+        root.add_widget(scroll)
+
+        fab = CircleButton(
             "+",
-            diameter=58,
-            bg=(0.945, 0.565, 0.500, 1),
-            fg=(1, 1, 1, 1),
+            diameter=64,
+            fill=(0.96, 0.45, 0.45, 1),
+            ring=(1.0, 0.72, 0.72, 0.85),
+            font_size=30,
             on_release=self.open_add,
         )
-        fab.pos_hint = {"x": 0.045, "y": 0.045}
+        fab.pos_hint = {"x": 0.06, "y": 0.055}
         root.add_widget(fab)
 
         self.add_widget(root)
@@ -360,9 +646,9 @@ def install():
             except Exception:
                 continue
             gan_label.text = pillar.gan
-            gan_label.color = elem_color(pillar.gan)
+            gan_label.color = _glow_color(pillar.gan)
             zhi_label.text = pillar.zhi
-            zhi_label.color = elem_color(pillar.zhi)
+            zhi_label.color = _glow_color(pillar.zhi)
 
     def refresh_list(self):
         self.list_layout.clear_widgets()
@@ -374,18 +660,20 @@ def install():
             except Exception:
                 searching = False
             self.list_layout.add_widget(
-                make_label(
+                _text(
                     "没有匹配的时间局" if searching else "还没有保存的时间局",
-                    font_size=dp(12),
-                    color=LABEL_GRAY,
-                    halign="center",
-                    height=dp(70),
+                    12,
+                    TXT_DIM,
+                    False,
+                    70,
+                    "center",
                 )
             )
             return
-        for key, item in items:
-            self.list_layout.add_widget(_row(item))
-            self.list_layout.add_widget(_hairline())
+        for index, (key, item) in enumerate(items):
+            if index:
+                self.list_layout.add_widget(_divider())
+            self.list_layout.add_widget(_list_row(item))
 
     HomeScreen.__init__ = __init__
     HomeScreen.update_current_time = update_current_time
