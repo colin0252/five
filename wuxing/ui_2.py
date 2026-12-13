@@ -32,6 +32,7 @@ from . import add_page
 from . import api_client
 from . import home_page
 from . import lunar_bazi
+from . import profile_page
 from . import ui as ui_mod
 from .ui import (
     CARD,
@@ -2683,6 +2684,11 @@ def install():
     except Exception:
         traceback.print_exc()
 
+    try:
+        profile_page.install()
+    except Exception:
+        traceback.print_exc()
+
     original_build = WuxingApp.build
     original_settings_pre_enter = SettingsScreen.on_pre_enter
     original_home_open_settings = HomeScreen.open_settings
@@ -2698,6 +2704,8 @@ def install():
                     manager.add_widget(ActivationScreen(name="activate"))
                 if "bazi2solar" not in manager.screen_names:
                     manager.add_widget(Bazi2SolarScreen(name="bazi2solar"))
+                if "profile" not in manager.screen_names:
+                    manager.add_widget(profile_page.ProfileScreen(name="profile"))
                 activated = False
                 try:
                     activated = is_activated(self.user_data_dir)
@@ -2720,13 +2728,14 @@ def install():
             traceback.print_exc()
 
     def home_open_settings(self, *_):
-        try:
-            original_home_open_settings(self, *_)
-        except Exception:
-            traceback.print_exc()
+        # 左上角小人 → 「我的」页（设置页从「我的」页的姓名区域进入）
         try:
             target = self.manager.get_screen("settings")
             refresh_account_section(target)
+        except Exception:
+            pass
+        try:
+            self.manager.current = "profile"
         except Exception:
             traceback.print_exc()
 
