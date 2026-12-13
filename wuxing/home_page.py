@@ -8,9 +8,13 @@
 import math
 import random
 import traceback
+from datetime import datetime
+from threading import Thread
 
+from kivy.clock import Clock
 from kivy.graphics import Color, Ellipse, Line, Rectangle, RoundedRectangle, Triangle
 from kivy.metrics import dp
+from kivy.uix.popup import Popup
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.gridlayout import GridLayout
@@ -376,12 +380,13 @@ def _header(home):
 
 
 def _now_panel(home):
-    wrap = BoxLayout(
+    wrap = TapRow(
         orientation="horizontal",
         size_hint_y=None,
         height=dp(146),
         padding=[dp(14), dp(6), dp(10), dp(2)],
         spacing=dp(4),
+        on_tap=lambda: home.open_current_chart(),
     )
     tag = Panel(
         orientation="vertical",
@@ -500,13 +505,14 @@ def _avatar(gender):
     return holder
 
 
-def _list_row(item):
-    row = BoxLayout(
+def _list_row(home, key, item):
+    row = TapRow(
         orientation="horizontal",
         size_hint_y=None,
         height=dp(68),
         padding=[dp(14), dp(10), dp(16), dp(10)],
         spacing=dp(12),
+        on_tap=lambda: home.open_detail(key),
     )
     row.add_widget(_avatar(item.get("gender", "男")))
     row.add_widget(
@@ -673,10 +679,87 @@ def install():
         for index, (key, item) in enumerate(items):
             if index:
                 self.list_layout.add_widget(_divider())
-            self.list_layout.add_widget(_list_row(item))
+            self.list_layout.add_widget(_list_row(self, key, item))
+
+    def _toast(text):
+        content = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(8))
+        content.add_widget(
+            _text(text, 13, WHITE, False, 60, "center")
+        )
+        popup = Popup(
+            title="提示",
+            content=content,
+            size_hint=(0.8, 0.28),
+            title_font=font_args().get("font_name"),
+        )
+        Clock.schedule_once(lambda _dt: popup.dismiss(), 1.6)
+        popup.open()
+
+    def open_current_chart(self, *_):
+        """点即时局 → 直接打开当前时刻的排盘详情。"""
+        if self.current_latitude is None or self.current_longitude is None:
+            _toast("请先在「我的 → 设置」里设置位置")
+            return
+        zone = None
+        try:
+            from .ui import safe_zone
+
+            zone = safe_zone(self.timezone_name)
+        except Exception:
+            zone = None
+        if zone is None:
+            _toast("时区未就绪，请稍后重试")
+            return
+        moment = datetime.now(zone)
+        latitude = self.current_latitude
+        longitude = self.current_longitude
+        timezone_name = self.timezone_name
+        gender = self.current_gender
+        solar_mode = self.solar_mode
+
+        def work():
+            try:
+                from . import ui as ui_mod
+
+                chart = ui_mod.build_chart(
+                    moment,
+                    float(longitude),
+                    gender,
+                    latitude=float(latitude),
+                    timezone_info=timezone_name,
+                    solar_mode=solar_mode,
+                )
+                error = None
+            except Exception as exc:
+                chart = None
+                error = str(exc)
+            Clock.schedule_once(
+                lambda _dt: _show(chart, error), 0
+            )
+
+        def _show(chart, error):
+            if error or chart is None:
+                _toast("排盘失败：" + str(error))
+                return
+            try:
+                detail = self.manager.get_screen("detail")
+                detail._current_key = None
+                detail._current_chart = chart
+                detail._current_gender = chart.sex
+                detail._detail_tab = "detail"
+                detail.title_label.text = "即时局"
+                detail.time_label.text = moment.strftime("%Y-%m-%d %H:%M")
+                detail.render_detail(chart)
+                self.manager.current = "detail"
+            except Exception:
+                traceback.print_exc()
+                _toast("打开详情失败")
+
+        Thread(target=work, daemon=True).start()
 
     HomeScreen.__init__ = __init__
     HomeScreen.update_current_time = update_current_time
     HomeScreen.set_current_result = set_current_result
     HomeScreen.refresh_list = refresh_list
+    HomeScreen.open_current_chart = open_current_chart
     HomeScreen._home_page_patched = True
