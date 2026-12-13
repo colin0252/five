@@ -938,27 +938,31 @@ class NewAddScreen(Screen):
             tabs.add_widget(btn)
             self.tab_buttons[name] = btn
         tab_wrap.add_widget(tabs)
-        self.time_button = TapBox(
+        # 出生时间（直接在输入框里输入，不再弹窗）
+        time_row = Bordered(
             orientation="horizontal",
             size_hint_y=None,
             height=dp(54),
-            on_tap=self.pick_time,
+            padding=[dp(10), dp(8), dp(10), dp(8)],
+            spacing=dp(4),
         )
-        with self.time_button.canvas.before:
-            Color(*PAPER)
-            self.time_button._bg = RoundedRectangle(radius=[dp(0)])
-            Color(*BORDER)
-            self.time_button._line = Line(width=1.0)
-        def _sync_t(w=self.time_button):
-            w._bg.pos = w.pos
-            w._bg.size = w.size
-            w._line.rectangle = (w.x, w.y, w.width, w.height)
-        self.time_button.bind(pos=lambda w, v: _sync_t(), size=lambda w, v: _sync_t())
-        _sync_t()
-        self.time_button.add_widget(_icon_text("日"))
-        self.time_value = _label("出生时间", 15, GRAY_TXT, False, 30)
-        self.time_button.add_widget(self.time_value)
-        tab_wrap.add_widget(self.time_button)
+        time_row.add_widget(_icon_text("日"))
+        self.time_input = TextInput(
+            hint_text="例如 1990-01-01 08:30",
+            text=self.time_text,
+            font_size=dp(15),
+            multiline=False,
+            halign="center",
+            background_normal="",
+            background_active="",
+            background_color=(0, 0, 0, 0),
+            foreground_color=DARK_TXT,
+            cursor_color=TEAL,
+            padding=[dp(0), dp(14), dp(0), dp(12)],
+            **font_args()
+        )
+        time_row.add_widget(self.time_input)
+        tab_wrap.add_widget(time_row)
         form.add_widget(tab_wrap)
 
         # 默认标签
@@ -1045,12 +1049,17 @@ class NewAddScreen(Screen):
         if self.tab_value == "四柱":
             SizhuSheet(on_done=self._set_from_sizhu).open()
             return
-        TimeSheet(initial_text=self.time_text, on_done=self._set_time).open()
+        try:
+            self.time_input.focus = True
+        except Exception:
+            pass
 
     def _set_time(self, text):
         self.time_text = text
-        self.time_value.text = text
-        self.time_value.color = DARK_TXT
+        try:
+            self.time_input.text = text
+        except Exception:
+            pass
 
     def _set_from_sizhu(self, text):
         self._set_time(text)
@@ -1096,8 +1105,10 @@ class NewAddScreen(Screen):
             local_now = datetime.now()
         self.name_input.text = ""
         self.time_text = local_now.strftime("%Y-%m-%d %H:%M")
-        self.time_value.text = "出生时间"
-        self.time_value.color = GRAY_TXT
+        try:
+            self.time_input.text = self.time_text
+        except Exception:
+            pass
         self.tags = []
         self.tag_label.text = "默认标签"
         self.tag_label.color = GRAY_TXT
@@ -1117,7 +1128,12 @@ class NewAddScreen(Screen):
 
     def save_chart(self, *_):
         name = self.name_input.text.strip()
-        time_text = self.time_text.strip()
+        try:
+            time_text = (self.time_input.text or "").strip()
+        except Exception:
+            time_text = ""
+        if not time_text:
+            time_text = (self.time_text or "").strip()
         try:
             datetime.strptime(time_text, "%Y-%m-%d %H:%M")
         except ValueError:
