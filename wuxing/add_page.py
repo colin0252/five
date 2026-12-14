@@ -574,6 +574,7 @@ class SizhuSheet(Popup):
                     c._bg.pos = c.pos
                     c._bg.size = c.size
                 circle.bind(pos=lambda w, v, f=_sync: f(), size=lambda w, v, f=_sync: f())
+                circle._sync = _sync
                 _sync()
                 circle.add_widget(_label("", 26, (1, 1, 1, 1), False, 60))
                 column.add_widget(circle)
@@ -829,9 +830,34 @@ class TagSheet(Popup):
 # ============================================================
 # 新增用户页
 # ============================================================
-class NewAddScreen(Screen):
+_BASE_ADD_SCREEN = ui_mod.AddScreen
+
+
+class NewAddScreen(_BASE_ADD_SCREEN):
+    """新版新增用户页。构建失败时自动回退到原版界面，保证不会闪退。"""
+
     def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+        _BASE_ADD_SCREEN.__init__(self, **kwargs)
+        self._new_ui_ok = False
+        try:
+            root = self._build_new_ui()
+        except Exception:
+            traceback.print_exc()
+            # 新版界面构建失败 → 退回原版 AddScreen 的方法与界面，保证打不开也不崩
+            try:
+                self.__class__ = _BASE_ADD_SCREEN
+            except Exception:
+                traceback.print_exc()
+            return
+        self.clear_widgets()
+        self._new_ui_ok = True
+        self.add_widget(root)
+        try:
+            self.refresh_tabs()
+        except Exception:
+            traceback.print_exc()
+
+    def _build_new_ui(self):
         self.gender_value = "男"
         self.time_text = datetime.now().strftime("%Y-%m-%d %H:%M")
         self.city_name = ""
@@ -1004,8 +1030,7 @@ class NewAddScreen(Screen):
             pos=lambda w, v: setattr(root._rect, "pos", v),
             size=lambda w, v: setattr(root._rect, "size", v),
         )
-        self.add_widget(root)
-        self.refresh_tabs()
+        return root
 
     # ---------------- 性别 ----------------
     def set_gender(self, value):
@@ -1096,6 +1121,8 @@ class NewAddScreen(Screen):
         self.message.text = "导入功能稍后开放"
 
     def reset_form(self):
+        if not getattr(self, "_new_ui_ok", False):
+            return _BASE_ADD_SCREEN.reset_form(self)
         try:
             home = self.manager.get_screen("home")
             local_now = home.get_location_now()
@@ -1127,6 +1154,8 @@ class NewAddScreen(Screen):
         self.manager.current = "home"
 
     def save_chart(self, *_):
+        if not getattr(self, "_new_ui_ok", False):
+            return _BASE_ADD_SCREEN.save_chart(self, *_)
         name = self.name_input.text.strip()
         try:
             time_text = (self.time_input.text or "").strip()
