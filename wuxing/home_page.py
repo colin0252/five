@@ -551,11 +551,32 @@ def install():
         return
 
     original_init = HomeScreen.__init__
+    original_refresh_list = HomeScreen.refresh_list
+    original_update_time = HomeScreen.update_current_time
+    original_set_current = HomeScreen.set_current_result
 
     def __init__(self, **kwargs):
         original_init(self, **kwargs)
+        self._starry_ok = False
+        saved_pillar_cells = getattr(self, "pillar_cells", None)
+        try:
+            root = self._build_starry_ui()
+        except Exception:
+            # 星空界面构建失败时保留原版界面，保证 App 能打开
+            traceback.print_exc()
+            self._starry_ok = False
+            if saved_pillar_cells is not None:
+                self.pillar_cells = saved_pillar_cells
+            return
         self.clear_widgets()
+        self._starry_ok = True
+        self.add_widget(root)
+        try:
+            self.refresh_list()
+        except Exception:
+            traceback.print_exc()
 
+    def _build_starry_ui(self):
         # 旧布局里被其它方法引用的隐藏 label
         self.solar_label = make_label("", font_size=dp(1), height=dp(0))
         self.location_hint = make_label("", font_size=dp(1), height=dp(0))
@@ -619,14 +640,11 @@ def install():
         )
         fab.pos_hint = {"x": 0.06, "y": 0.055}
         root.add_widget(fab)
-
-        self.add_widget(root)
-        try:
-            self.refresh_list()
-        except Exception:
-            traceback.print_exc()
+        return root
 
     def update_current_time(self, _dt):
+        if not getattr(self, "_starry_ok", False):
+            return original_update_time(self, _dt)
         now = self.get_location_now()
         lunar_text = "--"
         if now is not None and solar_to_lunar is not None:
@@ -642,6 +660,8 @@ def install():
         self.greg_label.text = "公历：" + now.strftime("%Y-%m-%d %H:%M")
 
     def set_current_result(self, request_id, pillars, birth, solar, error):
+        if not getattr(self, "_starry_ok", False):
+            return original_set_current(self, request_id, pillars, birth, solar, error)
         if request_id != self._chart_request_id:
             return
         if error or not pillars:
@@ -657,6 +677,8 @@ def install():
             zhi_label.color = _glow_color(pillar.zhi)
 
     def refresh_list(self):
+        if not getattr(self, "_starry_ok", False):
+            return original_refresh_list(self)
         self.list_layout.clear_widgets()
         items = self.filtered_items()
         if not items:
@@ -758,6 +780,7 @@ def install():
         Thread(target=work, daemon=True).start()
 
     HomeScreen.__init__ = __init__
+    HomeScreen._build_starry_ui = _build_starry_ui
     HomeScreen.update_current_time = update_current_time
     HomeScreen.set_current_result = set_current_result
     HomeScreen.refresh_list = refresh_list
