@@ -50,7 +50,8 @@ from .ui import (
     make_input,
     make_label,
 )
-from .ui import HomeScreen, MoreScreen, SettingsScreen, WuxingApp
+from .ui import DetailScreen, HomeScreen, MoreScreen, SettingsScreen, WuxingApp
+from .ui import elem_color, safe_zone
 
 ACTIVATION_FILE = "activation.json"
 
