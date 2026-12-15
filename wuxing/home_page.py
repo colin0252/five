@@ -487,7 +487,7 @@ def _avatar(gender):
         _text("女" if female else "男", 14, (0.86, 0.96, 1.0, 1), False, 40, "center")
     )
 
-    def _sync(w=circle):
+    def _sync(w, *_):
         cx, cy = w.center
         d = min(w.width, w.height)
         w._halo.pos = (cx - d * 0.62, cy - d * 0.62)
