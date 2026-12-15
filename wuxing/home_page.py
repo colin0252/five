@@ -22,6 +22,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 
+from . import ui as ui_mod
 from .ui import (
     HomeScreen,
     font_args,
@@ -585,7 +586,10 @@ def install():
         root = FloatLayout()
         root.add_widget(StarryBackground(size_hint=(1, 1)))
 
-        content = BoxLayout(orientation="vertical", spacing=dp(0))
+        content = BoxLayout(
+            orientation="vertical", spacing=dp(0), size_hint_y=None
+        )
+        content.bind(minimum_height=content.setter("height"))
         content.add_widget(_header(self))
         content.add_widget(_now_panel(self))
         content.add_widget(_date_row(self))
@@ -778,6 +782,33 @@ def install():
                 _toast("打开详情失败")
 
         Thread(target=work, daemon=True).start()
+
+    # 顶部/底部安全区是 ui.py 的 BoxLayout padding（不属于 Screen），
+    # 把窗口底色改成夜空色，让 padding 区域不再是白边
+    try:
+        from kivy.core.window import Window
+
+        original_pre_enter = HomeScreen.on_pre_enter
+        original_on_leave = HomeScreen.on_leave
+
+        def _pre_enter(self, *args):
+            try:
+                Window.clearcolor = (0.075, 0.080, 0.180, 1)
+            except Exception:
+                pass
+            return original_pre_enter(self, *args)
+
+        def _on_leave(self, *args):
+            try:
+                Window.clearcolor = ui_mod.BG
+            except Exception:
+                pass
+            return original_on_leave(self, *args)
+
+        HomeScreen.on_pre_enter = _pre_enter
+        HomeScreen.on_leave = _on_leave
+    except Exception:
+        traceback.print_exc()
 
     HomeScreen.__init__ = __init__
     HomeScreen._build_starry_ui = _build_starry_ui
