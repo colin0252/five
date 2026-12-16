@@ -584,23 +584,27 @@ def install():
         self.count_label = make_label("", font_size=dp(1), height=dp(0))
 
         root = FloatLayout()
-        root.add_widget(StarryBackground(size_hint=(1, 1)))
+        root.add_widget(StarryBackground(size_hint=(1, 1), pos_hint={"x": 0, "y": 0}))
 
-        content = BoxLayout(
-            orientation="vertical", spacing=dp(0), size_hint_y=None
-        )
-        content.bind(minimum_height=content.setter("height"))
-        content.add_widget(_header(self))
-        content.add_widget(_now_panel(self))
-        content.add_widget(_date_row(self))
-        content.add_widget(_icon_row(self))
-
-        # 列表外层玻璃面板
-        list_wrap = BoxLayout(
+        page = BoxLayout(
             orientation="vertical",
-            padding=[dp(12), dp(2), dp(12), dp(4)],
+            size_hint=(1, 1),
+            pos_hint={"x": 0, "y": 0},
+            padding=[0, 0, 0, 0],
+            spacing=0,
+        )
+        page.add_widget(_header(self))
+        page.add_widget(_now_panel(self))
+        page.add_widget(_date_row(self))
+        page.add_widget(_icon_row(self))
+
+        # 列表：外层玻璃面板（放在 ScrollView 里，占满剩余高度）
+        wrap = BoxLayout(
+            orientation="vertical",
+            padding=[dp(12), dp(2), dp(12), dp(8)],
             size_hint_y=None,
         )
+        wrap.bind(minimum_height=wrap.setter("height"))
         self.list_panel = Panel(
             orientation="vertical",
             padding=[dp(0), dp(2), dp(0), dp(2)],
@@ -620,19 +624,13 @@ def install():
             )
         )
         self.list_panel.add_widget(self.list_layout)
-        list_wrap.add_widget(self.list_panel)
-        list_wrap.bind(
-            minimum_height=list_wrap.setter("height")
-        )
-        content.add_widget(list_wrap)
+        wrap.add_widget(self.list_panel)
 
         scroll = ScrollView(do_scroll_x=False, bar_width=dp(0))
-        holder = BoxLayout(orientation="vertical", size_hint_y=None)
-        holder.bind(minimum_height=holder.setter("height"))
-        holder.add_widget(content)
-        holder.add_widget(Widget(size_hint_y=None, height=dp(4)))
-        scroll.add_widget(holder)
-        root.add_widget(scroll)
+        scroll.add_widget(wrap)
+        page.add_widget(scroll)
+
+        root.add_widget(page)
 
         fab = CircleButton(
             "+",
@@ -644,6 +642,30 @@ def install():
         )
         fab.pos_hint = {"x": 0.06, "y": 0.055}
         root.add_widget(fab)
+
+        # 调试信息写进 wuxing_error.log，排查空白页用（不影响界面）
+        def _dbg(_dt):
+            try:
+                from kivy.core.window import Window
+
+                print(
+                    "[starry] win=%s root=%s page=%s scroll=%s wrap=%s "
+                    "list=%s items=%d"
+                    % (
+                        Window.size,
+                        root.size,
+                        page.size,
+                        scroll.size,
+                        wrap.size,
+                        self.list_layout.size,
+                        len(self.list_layout.children),
+                    )
+                )
+            except Exception:
+                pass
+
+        Clock.schedule_once(_dbg, 1.5)
+
         return root
 
     def update_current_time(self, _dt):
@@ -787,18 +809,53 @@ def install():
     # 把窗口底色改成夜空色，让 padding 区域不再是白边
     try:
         from kivy.core.window import Window
+        from kivy.graphics import Color as _KColor
+        from kivy.graphics import Rectangle as _KRect
 
         original_pre_enter = HomeScreen.on_pre_enter
         original_on_leave = HomeScreen.on_leave
+        night_state = {"strips": None}
+
+        def _add_night_strips():
+            if night_state["strips"]:
+                return
+            try:
+                top = ui_mod.safe_top() if hasattr(ui_mod, "safe_top") else dp(50)
+                bottom = (
+                    ui_mod.safe_bottom() if hasattr(ui_mod, "safe_bottom") else dp(18)
+                )
+                with Window.canvas.after:
+                    _KColor(0.075, 0.080, 0.180, 1)
+                    r1 = _KRect(
+                        pos=(0, Window.height - top), size=(Window.width, top)
+                    )
+                    _KColor(0.180, 0.140, 0.330, 1)
+                    r2 = _KRect(pos=(0, 0), size=(Window.width, bottom))
+                night_state["strips"] = (r1, r2)
+            except Exception:
+                traceback.print_exc()
+
+        def _remove_night_strips():
+            strips = night_state.get("strips")
+            if not strips:
+                return
+            try:
+                for r in strips:
+                    Window.canvas.after.remove(r)
+            except Exception:
+                pass
+            night_state["strips"] = None
 
         def _pre_enter(self, *args):
             try:
                 Window.clearcolor = (0.075, 0.080, 0.180, 1)
             except Exception:
                 pass
+            _add_night_strips()
             return original_pre_enter(self, *args)
 
         def _on_leave(self, *args):
+            _remove_night_strips()
             try:
                 Window.clearcolor = ui_mod.BG
             except Exception:
@@ -817,3 +874,4 @@ def install():
     HomeScreen.refresh_list = refresh_list
     HomeScreen.open_current_chart = open_current_chart
     HomeScreen._home_page_patched = True
+
