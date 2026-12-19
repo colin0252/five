@@ -85,6 +85,7 @@ except Exception:
 PATCH_MODULES = (
     "wuxing.ui_1",
     "wuxing.ui_2",
+    "wuxing.ui_3",
 )
 for _name in PATCH_MODULES:
     try:
@@ -108,3 +109,4 @@ if __name__ == "__main__":
             _log_file.flush()
         except Exception:
             pass
+
